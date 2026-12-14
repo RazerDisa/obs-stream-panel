@@ -41,7 +41,7 @@ const S = {
   out: { stream: {}, record: {}, replay: null, vcam: null },
   stats: null, bitrate: null, lastBytes: null,
   twitch: {}, settings: {},
-  allInputs: [], macros: [], alerts: {},
+  allInputs: [], macros: [], alerts: {}, moments: [],
 };
 
 const fmtTime = (ms) => {
@@ -129,12 +129,15 @@ function onMessage(m) {
       S.settings = m.settings;
       S.macros = m.macros || [];
       S.alerts = m.alerts || {};
+      S.moments = m.moments || [];
+      renderMoments();
       setObsStatus(m.obs);
       setTwitch(m.twitch);
       renderDeck();
       renderAlerts();
       break;
     case 'macros': S.macros = m.macros; renderDeck(); break;
+    case 'moments': S.moments = m.moments; renderMoments(); break;
     case 'macroRun': onMacroRun(m); break;
     case 'obsStatus': setObsStatus(m); break;
     case 'obsEvent': onObsEvent(m.eventType, m.eventData); break;
@@ -1040,10 +1043,12 @@ const ACTIONS = {
   title: { group: 'Twitch', label: 'Сменить название стрима', fields: [['text', 'Название', 'text']] },
   marker: { group: 'Twitch', label: 'Поставить маркер', fields: [['text', 'Описание', 'text']] },
   ad: { group: 'Twitch', label: 'Запустить рекламу', fields: [['length', 'Длительность', { 30: '30 с', 60: '1 мин', 90: '1,5 мин', 120: '2 мин', 180: '3 мин' }]] },
+  moment: { group: 'Моменты', label: 'Отметить момент', fields: [['text', 'Заметка', 'text'], ['marker', 'Маркер Twitch', { yes: 'Да', no: 'Нет' }], ['replay', 'Сохранить повтор OBS', { no: 'Нет', yes: 'Да' }]] },
+  clip: { group: 'Моменты', label: 'Клип Twitch', fields: [['text', 'Заметка', 'text']] },
   delay: { group: 'Прочее', label: 'Пауза', fields: [['ms', 'Миллисекунды', 'number']], defaults: { ms: 1000 } },
 };
 
-$('#macro-add-type').replaceChildren(...['OBS', 'Twitch', 'Прочее'].map((g) => h('optgroup', { label: g },
+$('#macro-add-type').replaceChildren(...['OBS', 'Twitch', 'Моменты', 'Прочее'].map((g) => h('optgroup', { label: g },
   Object.entries(ACTIONS).filter(([, a]) => a.group === g).map(([type, a]) => h('option', { value: type }, a.label)))));
 
 function fillDl(id, names) {
@@ -1416,6 +1421,123 @@ function renderAlerts() {
       }),
     }, l))));
 }
+
+// ---------- Моменты и клипы ----------
+
+const fmtSec = (sec) => fmtTime(sec * 1000);
+const dateTime = (ts) => new Date(ts).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const sessionLabel = (m) => (m.sessionStart ? `Эфир ${dateTime(m.sessionStart)}` : `Вне эфира · ${new Date(m.at).toLocaleDateString('ru-RU')}`);
+
+for (const [id, key] of [['#opt-marker', 'optMarker'], ['#opt-replay', 'optReplay']]) {
+  const el = $(id);
+  if (localStorage.getItem(key) != null) el.checked = localStorage.getItem(key) === '1';
+  el.addEventListener('change', () => localStorage.setItem(key, el.checked ? '1' : '0'));
+}
+
+async function addMoment(clip) {
+  const note = $('#moment-note').value.trim();
+  const m = await rpc({ type: 'moment', params: { note, clip, marker: $('#opt-marker').checked, replay: $('#opt-replay').checked } });
+  $('#moment-note').value = '';
+  const where = m.streamTime != null ? `${fmtTime(m.streamTime)} эфира` : m.recordTime != null ? `${fmtTime(m.recordTime)} записи` : 'без эфира и записи';
+  toast(`${clip ? 'Клип' : 'Момент'} отмечен: ${where}`, 'ok');
+  for (const w of m.warnings || []) toast(w, 'err');
+}
+$('#btn-moment').addEventListener('click', act(() => addMoment(false)));
+$('#btn-clip').addEventListener('click', act(() => addMoment(true)));
+$('#moment-note').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#btn-moment').click(); });
+
+function renderMoments() {
+  const box = $('#moments');
+  const list = S.moments;
+  $('#moments-count').textContent = list.length ? `Отметки: ${list.length}` : 'Отметки';
+  for (const id of ['#moments-copy', '#moments-csv', '#moments-clear']) $(id).disabled = !list.length;
+  if (box.contains(document.activeElement) && document.activeElement.classList.contains('note')) return; // не мешаем печатать
+  if (!list.length) {
+    box.replaceChildren(h('div', { class: 'empty' }, 'Нажимайте «Отметить момент», когда на стриме происходит что-то интересное. После стрима здесь будет точное время для монтажа.'));
+    return;
+  }
+  const out = [];
+  let lastSession;
+  for (const m of list) {
+    const label = sessionLabel(m);
+    if (label !== lastSession) { out.push(h('div', { class: 'moment-session' }, label)); lastSession = label; }
+    const meta = [
+      m.recordTime != null && `запись ${fmtTime(m.recordTime)}`,
+      m.vodTime != null && `VOD ${fmtSec(m.vodTime)}`,
+      clock(m.at),
+    ].filter(Boolean).join(' · ');
+    const note = h('input', {
+      class: 'note', value: m.note, placeholder: 'Добавить заметку…', maxlength: 200,
+      onchange: (e) => rpc({ type: 'momentUpdate', momentId: m.id, patch: { note: e.target.value } }).catch(toastErr),
+      onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
+    });
+    const c = m.clip;
+    const extra = [
+      c?.status === 'processing' && h('span', null, '🎬 Клип обрабатывается…'),
+      c?.status === 'ready' && h('a', { href: c.url, target: '_blank', rel: 'noopener' }, '🎬 Открыть клип'),
+      c?.status === 'ready' && h('a', { href: c.editUrl, target: '_blank', rel: 'noopener' }, 'Обрезать / название'),
+      m.replaySaved && h('span', null, '💾 Повтор сохранён'),
+      ...(m.warnings || []).map((w) => h('span', { class: 'warn' }, w)),
+    ].filter(Boolean);
+    out.push(h('div', { class: 'moment' },
+      h('span', { class: `t ${m.streamTime == null ? 'none' : ''}`, title: 'Время от начала эфира' }, m.streamTime != null ? fmtTime(m.streamTime) : 'вне эфира'),
+      note,
+      h('button', {
+        class: 'del', title: 'Удалить отметку',
+        onclick: act(() => rpc({ type: 'momentDelete', momentId: m.id })),
+      }, '×'),
+      h('span', { class: 'meta' }, meta),
+      h('div', { class: 'extra' }, extra)));
+  }
+  box.replaceChildren(...out);
+}
+
+function momentsText() {
+  const lines = [];
+  let lastSession;
+  for (const m of [...S.moments].reverse()) {
+    const label = sessionLabel(m);
+    if (label !== lastSession) { if (lines.length) lines.push(''); lines.push(label); lastSession = label; }
+    const t = m.streamTime != null ? fmtTime(m.streamTime) : clock(m.at);
+    const parts = [m.recordTime != null && `запись ${fmtTime(m.recordTime)}`, m.vodTime != null && `VOD ${fmtSec(m.vodTime)}`, m.clip?.url].filter(Boolean);
+    lines.push(`${t} — ${m.note || 'момент'}${parts.length ? ` (${parts.join(', ')})` : ''}`);
+  }
+  return lines.join('\n');
+}
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return; } catch { /* http без HTTPS — запасной способ */ }
+  const ta = h('textarea', { style: 'position:fixed;opacity:0' });
+  ta.value = text;
+  document.body.append(ta);
+  ta.select();
+  document.execCommand('copy');
+  ta.remove();
+}
+
+$('#moments-copy').addEventListener('click', act(async () => { await copyText(momentsText()); toast('Список скопирован', 'ok'); }));
+
+$('#moments-csv').addEventListener('click', () => {
+  const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const rows = [['Эфир начался', 'Дата и время', 'Время эфира', 'Время записи', 'Время VOD', 'Заметка', 'Клип']];
+  for (const m of [...S.moments].reverse()) {
+    rows.push([
+      m.sessionStart ? dateTime(m.sessionStart) : '', dateTime(m.at),
+      m.streamTime != null ? fmtTime(m.streamTime) : '', m.recordTime != null ? fmtTime(m.recordTime) : '',
+      m.vodTime != null ? fmtSec(m.vodTime) : '', m.note, m.clip?.url || '',
+    ]);
+  }
+  const csv = '﻿' + rows.map((r) => r.map(q).join(';')).join('\r\n'); // BOM и «;» — чтобы Excel открыл кириллицу
+  const a = h('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })), download: `moments-${new Date().toISOString().slice(0, 10)}.csv` });
+  document.body.append(a);
+  a.click();
+  a.remove();
+});
+
+$('#moments-clear').addEventListener('click', act(async () => {
+  if (!confirm('Удалить все отметки? Это нельзя отменить.')) return;
+  await rpc({ type: 'momentsClear' });
+}));
 
 // ---------- Старт ----------
 

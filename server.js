@@ -10,6 +10,7 @@ import QRCode from 'qrcode';
 import { ObsClient } from './lib/obs.js';
 import { Twitch } from './lib/twitch.js';
 import { Macros } from './lib/macros.js';
+import { Moments } from './lib/moments.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -111,9 +112,19 @@ function broadcastOverlay(msg) {
   for (const c of clients) if (c.overlay && c.ws.readyState === 1) c.ws.send(s);
 }
 
+// ---------- Отметки моментов и клипы ----------
+
+const moments = new Moments({
+  path: path.join(DATA, 'moments.json'),
+  obs,
+  twitch,
+  onChange: (list) => broadcast({ type: 'moments', moments: list }),
+});
+
 // ---------- Кнопки-макросы ----------
 
 const macros = new Macros({
+  moments,
   path: path.join(DATA, 'macros.json'),
   obs,
   twitch,
@@ -173,6 +184,7 @@ function fullState() {
     },
     alerts: config.alerts,
     macros: macros.list,
+    moments: moments.recent(),
   };
 }
 
@@ -237,6 +249,10 @@ wss.on('connection', (ws, req) => {
       else if (msg.type === 'settings') { applySettings(msg.settings || {}); reply(true, null); }
       else if (msg.type === 'macrosSave') { macros.save(msg.macros); reply(true, null); }
       else if (msg.type === 'macroRun') reply(true, await macros.run(msg.macroId));
+      else if (msg.type === 'moment') reply(true, await moments.add(msg.params || {}));
+      else if (msg.type === 'momentUpdate') { moments.update(msg.momentId, msg.patch || {}); reply(true, null); }
+      else if (msg.type === 'momentDelete') { moments.remove(msg.momentId); reply(true, null); }
+      else if (msg.type === 'momentsClear') { moments.clear(); reply(true, null); }
       else if (msg.type === 'alertsSave') { saveAlerts(msg.alerts || {}); reply(true, null); }
       else if (msg.type === 'testAlert') {
         if (!TEST_ALERTS[msg.kind]) throw new Error('Неизвестный тип алерта');
