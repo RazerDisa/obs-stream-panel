@@ -45,7 +45,12 @@
           <input id="moment-note" maxlength="200" placeholder="Заметка (необязательно): что случилось" autocomplete="off">
           <div class="moment-btns">
             <button id="btn-moment" class="btn primary">📍 Отметить момент</button>
-            <button id="btn-clip" class="btn clip">🎬 Клип Twitch</button>
+            <button id="btn-clip" class="btn clip">🎬 Клип <span id="clip-len">30 с</span></button>
+          </div>
+          <div class="clip-len">
+            <span class="lbl">Длина клипа — последние</span>
+            <div class="presets" id="clip-presets"></div>
+            <input type="range" id="clip-range" min="5" max="60" step="1" value="30" aria-label="Длина клипа в секундах">
           </div>
           <div class="moment-opts">
             <label><input type="checkbox" id="opt-marker" checked>Маркер на Twitch</label>

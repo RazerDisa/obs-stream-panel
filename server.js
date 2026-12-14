@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
 import { ObsClient } from './lib/obs.js';
-import { Twitch } from './lib/twitch.js';
+import { Twitch, clipDuration, CLIP_MIN, CLIP_MAX } from './lib/twitch.js';
 import { Macros } from './lib/macros.js';
 import { Moments } from './lib/moments.js';
 
@@ -24,6 +24,7 @@ const DEFAULTS = {
   panelPassword: '',
   obs: { url: 'ws://127.0.0.1:4455', password: '' },
   twitch: { clientId: '' },
+  clipDuration: 30,
   alerts: {
     follow: true, sub: true, gift: true, cheer: true, raid: true,
     duration: 7, volume: 0.5, minBits: 1, minRaid: 1,
@@ -185,6 +186,7 @@ function fullState() {
     alerts: config.alerts,
     macros: macros.list,
     moments: moments.recent(),
+    clip: { duration: config.clipDuration, min: CLIP_MIN, max: CLIP_MAX },
   };
 }
 
@@ -250,6 +252,12 @@ wss.on('connection', (ws, req) => {
       else if (msg.type === 'macrosSave') { macros.save(msg.macros); reply(true, null); }
       else if (msg.type === 'macroRun') reply(true, await macros.run(msg.macroId));
       else if (msg.type === 'moment') reply(true, await moments.add(msg.params || {}));
+      else if (msg.type === 'clipDefault') {
+        config.clipDuration = clipDuration(Number(msg.duration) || 30);
+        saveConfig();
+        broadcast({ type: 'clipDefault', duration: config.clipDuration });
+        reply(true, config.clipDuration);
+      }
       else if (msg.type === 'momentUpdate') { moments.update(msg.momentId, msg.patch || {}); reply(true, null); }
       else if (msg.type === 'momentDelete') { moments.remove(msg.momentId); reply(true, null); }
       else if (msg.type === 'momentsClear') { moments.clear(); reply(true, null); }

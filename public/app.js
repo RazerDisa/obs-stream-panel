@@ -130,6 +130,7 @@ function onMessage(m) {
       S.macros = m.macros || [];
       S.alerts = m.alerts || {};
       S.moments = m.moments || [];
+      if (m.clip) setClipLimits(m.clip);
       renderMoments();
       setObsStatus(m.obs);
       setTwitch(m.twitch);
@@ -138,6 +139,7 @@ function onMessage(m) {
       break;
     case 'macros': S.macros = m.macros; renderDeck(); break;
     case 'moments': S.moments = m.moments; renderMoments(); break;
+    case 'clipDefault': setClipDuration(m.duration); break;
     case 'macroRun': onMacroRun(m); break;
     case 'obsStatus': setObsStatus(m); break;
     case 'obsEvent': onObsEvent(m.eventType, m.eventData); break;
@@ -1044,7 +1046,7 @@ const ACTIONS = {
   marker: { group: 'Twitch', label: 'Поставить маркер', fields: [['text', 'Описание', 'text']] },
   ad: { group: 'Twitch', label: 'Запустить рекламу', fields: [['length', 'Длительность', { 30: '30 с', 60: '1 мин', 90: '1,5 мин', 120: '2 мин', 180: '3 мин' }]] },
   moment: { group: 'Моменты', label: 'Отметить момент', fields: [['text', 'Заметка', 'text'], ['marker', 'Маркер Twitch', { yes: 'Да', no: 'Нет' }], ['replay', 'Сохранить повтор OBS', { no: 'Нет', yes: 'Да' }]] },
-  clip: { group: 'Моменты', label: 'Клип Twitch', fields: [['text', 'Заметка', 'text']] },
+  clip: { group: 'Моменты', label: 'Клип Twitch', fields: [['duration', 'Длина, секунд (5–60)', 'number'], ['text', 'Название / заметка', 'text']], defaults: { duration: 30 } },
   delay: { group: 'Прочее', label: 'Пауза', fields: [['ms', 'Миллисекунды', 'number']], defaults: { ms: 1000 } },
 };
 
@@ -1434,12 +1436,44 @@ for (const [id, key] of [['#opt-marker', 'optMarker'], ['#opt-replay', 'optRepla
   el.addEventListener('change', () => localStorage.setItem(key, el.checked ? '1' : '0'));
 }
 
+// Длина клипа: общая для всех устройств, хранится на сервере.
+let clipLen = 30;
+let clipLimits = { min: 5, max: 60 };
+const CLIP_PRESETS = [10, 15, 20, 30, 45, 60];
+
+function setClipLimits({ duration, min, max }) {
+  clipLimits = { min, max };
+  const r = $('#clip-range');
+  r.min = min;
+  r.max = max;
+  $('#clip-presets').replaceChildren(...CLIP_PRESETS.filter((p) => p >= min && p <= max).map((p) => h('button', {
+    type: 'button', class: 'btn small', 'data-len': p,
+    onclick: () => saveClipDuration(p),
+  }, `${p} с`)));
+  setClipDuration(duration);
+}
+
+function setClipDuration(d) {
+  clipLen = d;
+  $('#clip-range').value = d;
+  $('#clip-len').textContent = `${d} с`;
+  for (const b of document.querySelectorAll('#clip-presets button')) b.classList.toggle('active', Number(b.dataset.len) === d);
+}
+
+let clipSaveTimer = null;
+function saveClipDuration(d) {
+  setClipDuration(d);
+  clearTimeout(clipSaveTimer);
+  clipSaveTimer = setTimeout(() => rpc({ type: 'clipDefault', duration: d }).catch(toastErr), 250);
+}
+$('#clip-range').addEventListener('input', (e) => saveClipDuration(Number(e.target.value)));
+
 async function addMoment(clip) {
   const note = $('#moment-note').value.trim();
-  const m = await rpc({ type: 'moment', params: { note, clip, marker: $('#opt-marker').checked, replay: $('#opt-replay').checked } });
+  const m = await rpc({ type: 'moment', params: { note, clip, clipDuration: clipLen, marker: $('#opt-marker').checked, replay: $('#opt-replay').checked } });
   $('#moment-note').value = '';
   const where = m.streamTime != null ? `${fmtTime(m.streamTime)} эфира` : m.recordTime != null ? `${fmtTime(m.recordTime)} записи` : 'без эфира и записи';
-  toast(`${clip ? 'Клип' : 'Момент'} отмечен: ${where}`, 'ok');
+  toast(clip ? `Клип ${clipLen} с: ${where}` : `Момент отмечен: ${where}`, 'ok');
   for (const w of m.warnings || []) toast(w, 'err');
 }
 $('#btn-moment').addEventListener('click', act(() => addMoment(false)));
@@ -1473,8 +1507,8 @@ function renderMoments() {
     });
     const c = m.clip;
     const extra = [
-      c?.status === 'processing' && h('span', null, '🎬 Клип обрабатывается…'),
-      c?.status === 'ready' && h('a', { href: c.url, target: '_blank', rel: 'noopener' }, '🎬 Открыть клип'),
+      c?.status === 'processing' && h('span', null, `🎬 Клип${c.duration ? ` ${c.duration} с` : ''} обрабатывается…`),
+      c?.status === 'ready' && h('a', { href: c.url, target: '_blank', rel: 'noopener' }, `🎬 Открыть клип${c.duration ? ` (${c.duration} с)` : ''}`),
       c?.status === 'ready' && h('a', { href: c.editUrl, target: '_blank', rel: 'noopener' }, 'Обрезать / название'),
       m.replaySaved && h('span', null, '💾 Повтор сохранён'),
       ...(m.warnings || []).map((w) => h('span', { class: 'warn' }, w)),

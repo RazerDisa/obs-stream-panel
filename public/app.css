@@ -416,3 +416,10 @@ dialog h3 { margin: 14px 0 8px; font-size: 13px; color: var(--muted); text-trans
 .moment .warn { color: var(--warn); }
 .sub-head { flex-wrap: wrap; }
 .sub-head h3 { white-space: nowrap; }
+.clip-len { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; font-size: 13px; color: var(--muted); }
+.clip-len .presets { display: flex; flex-wrap: wrap; gap: 4px; }
+.clip-len .presets .btn { min-height: 30px; padding: 2px 9px; font-size: 13px; }
+.clip-len .presets .btn.active { border-color: #3a5bd9; background: #1f2b4d; color: #fff; }
+.clip-len input[type=range] { grid-column: 1 / -1; height: 22px; accent-color: #3a5bd9; }
+#clip-len { font-variant-numeric: tabular-nums; }
+@media (max-width: 420px) { .clip-len { grid-template-columns: 1fr; } }
