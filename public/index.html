@@ -73,6 +73,18 @@
           <h2>Кнопки</h2>
           <button id="deck-edit" class="btn small">Изменить</button>
         </div>
+        <div id="deck-pages" class="page-tabs" hidden></div>
+        <div id="deck-tools" class="deck-tools" hidden>
+          <button id="tpl-open" class="btn small primary" type="button">✨ Шаблоны</button>
+          <button id="page-add" class="btn small" type="button">+ Страница</button>
+          <button id="page-rename" class="btn small" type="button">Переименовать</button>
+          <button id="page-delete" class="btn small" type="button">Удалить страницу</button>
+          <span class="spacer"></span>
+          <button id="macros-export" class="btn small" type="button">Экспорт</button>
+          <button id="macros-import" class="btn small" type="button">Импорт</button>
+          <input id="import-file" type="file" accept=".json,application/json" hidden>
+          <p class="hint deck-hint-edit">Нажмите на кнопку, чтобы изменить её. Перетаскивайте кнопки, чтобы поменять порядок, или на вкладку страницы, чтобы перенести.</p>
+        </div>
         <div id="deck" class="deck"></div>
       </section>
 
@@ -185,7 +197,24 @@
         <label class="grow">Название<input name="mname" maxlength="40" placeholder="Например: Начало стрима"></label>
         <label>Цвет<input name="color" type="color" value="#2a2a30"></label>
       </div>
+      <div class="macro-opts">
+        <label>Страница<select name="mpage" id="macro-page"></select></label>
+        <label>Клавиша
+          <span class="key-capture">
+            <input name="mkey" id="macro-key" readonly placeholder="Нажмите сюда и затем клавишу">
+            <button type="button" id="macro-key-clear" class="btn small" title="Убрать клавишу">×</button>
+          </span>
+        </label>
+      </div>
+      <p id="macro-key-hint" class="hint"></p>
       <label class="check"><input type="checkbox" name="confirm">Спрашивать подтверждение (нажать дважды)</label>
+      <h3>Подсветка кнопки</h3>
+      <div class="state-box">
+        <select id="macro-state-type" aria-label="Когда кнопка горит"></select>
+        <div id="macro-state-fields" class="act-fields"></div>
+        <p id="macro-state-hint" class="hint"></p>
+        <label class="check"><input type="checkbox" name="useActive">Свой цвет, когда горит<input name="activeColor" type="color" value="#dc2626" class="inline-color"></label>
+      </div>
       <h3>Действия по порядку</h3>
       <div id="macro-actions" class="macro-actions"></div>
       <div class="add-action">
@@ -194,11 +223,33 @@
       </div>
       <div class="dlg-actions">
         <button type="button" id="macro-delete" class="btn danger-outline">Удалить</button>
+        <button type="button" id="macro-dup" class="btn" title="Создать копию этой кнопки">Дублировать</button>
         <button type="button" id="macro-left" class="btn" title="Сдвинуть кнопку левее">←</button>
         <button type="button" id="macro-right" class="btn" title="Сдвинуть кнопку правее">→</button>
         <span class="spacer"></span>
         <button value="cancel" class="btn">Отмена</button>
         <button value="save" class="btn primary">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-templates" class="wide">
+    <form method="dialog">
+      <h2>Шаблоны кнопок</h2>
+      <p class="hint">Шаблон добавится на текущую страницу. Панель сама подставит ваши сцены и источники — проверьте их в редакторе.</p>
+      <div id="templates" class="templates"></div>
+      <div class="dlg-actions"><button class="btn">Закрыть</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-import">
+    <form method="dialog">
+      <h2>Импорт кнопок</h2>
+      <p id="import-info"></p>
+      <div class="dlg-actions">
+        <button value="cancel" class="btn">Отмена</button>
+        <button value="replace" class="btn danger-outline">Заменить все</button>
+        <button value="add" class="btn primary">Добавить к текущим</button>
       </div>
     </form>
   </dialog>

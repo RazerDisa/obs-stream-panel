@@ -129,8 +129,9 @@ const macros = new Macros({
   path: path.join(DATA, 'macros.json'),
   obs,
   twitch,
-  onChange: (list) => broadcast({ type: 'macros', macros: list }),
+  onChange: ({ pages, macros: list }) => broadcast({ type: 'macros', macros: list, pages }),
   onRun: (r) => broadcast({ type: 'macroRun', ...r }),
+  onStates: (states) => broadcast({ type: 'macroStates', states }),
 });
 
 // ---------- Алерты для источника «Браузер» ----------
@@ -185,6 +186,8 @@ function fullState() {
     },
     alerts: config.alerts,
     macros: macros.list,
+    pages: macros.pages,
+    macroStates: macros.states,
     moments: moments.recent(),
     clip: { duration: config.clipDuration, min: CLIP_MIN, max: CLIP_MAX },
   };
@@ -249,7 +252,7 @@ wss.on('connection', (ws, req) => {
       if (msg.type === 'obs') reply(true, await obs.call(msg.requestType, msg.requestData));
       else if (msg.type === 'twitch') reply(true, await twitch.action(msg.action, msg.params || {}));
       else if (msg.type === 'settings') { applySettings(msg.settings || {}); reply(true, null); }
-      else if (msg.type === 'macrosSave') { macros.save(msg.macros); reply(true, null); }
+      else if (msg.type === 'macrosSave') { macros.save({ pages: msg.pages, macros: msg.macros }); reply(true, null); }
       else if (msg.type === 'macroRun') reply(true, await macros.run(msg.macroId));
       else if (msg.type === 'moment') reply(true, await moments.add(msg.params || {}));
       else if (msg.type === 'clipDefault') {
@@ -277,8 +280,9 @@ wss.on('connection', (ws, req) => {
 
 // События OBS → все панели. Уровни звука приходят ~20 раз в секунду, отправляем не чаще 10.
 let pendingMeters = null;
-obs.on('status', () => broadcast({ type: 'obsStatus', ...obs.status() }));
+obs.on('status', () => { broadcast({ type: 'obsStatus', ...obs.status() }); macros.refreshStates(); });
 obs.on('event', (eventType, eventData) => {
+  macros.onObsEvent(eventType);
   if (eventType === 'InputVolumeMeters') pendingMeters = eventData.inputs;
   else broadcast({ type: 'obsEvent', eventType, eventData });
 });

@@ -41,7 +41,7 @@ const S = {
   out: { stream: {}, record: {}, replay: null, vcam: null },
   stats: null, bitrate: null, lastBytes: null,
   twitch: {}, settings: {},
-  allInputs: [], macros: [], alerts: {}, moments: [],
+  allInputs: [], macros: [], pages: [], macroStates: {}, alerts: {}, moments: [],
 };
 
 const fmtTime = (ms) => {
@@ -128,6 +128,8 @@ function onMessage(m) {
     case 'state':
       S.settings = m.settings;
       S.macros = m.macros || [];
+      S.pages = m.pages || [];
+      S.macroStates = m.macroStates || {};
       S.alerts = m.alerts || {};
       S.moments = m.moments || [];
       if (m.clip) setClipLimits(m.clip);
@@ -137,7 +139,8 @@ function onMessage(m) {
       renderDeck();
       renderAlerts();
       break;
-    case 'macros': S.macros = m.macros; renderDeck(); break;
+    case 'macros': S.macros = m.macros; S.pages = m.pages || S.pages; renderDeck(); break;
+    case 'macroStates': updateMacroStates(m.states); break;
     case 'moments': S.moments = m.moments; renderMoments(); break;
     case 'clipDefault': setClipDuration(m.duration); break;
     case 'macroRun': onMacroRun(m); break;
@@ -1064,43 +1067,93 @@ function fillDatalists() {
   fillDl('dl-media', S.allInputs.filter((i) => MEDIA_KINDS.includes(i.kind)).map((i) => i.name));
 }
 
+// Состояние раздела кнопок
 let deckEditing = false;
+let currentPage = localStorage.getItem('deckPage');
 const keyEls = new Map();
+const armed = new Map();
+let dragJustEnded = false;
+
+const pageOf = () => {
+  if (!S.pages.some((p) => p.id === currentPage)) currentPage = S.pages[0]?.id;
+  return currentPage;
+};
+const setPage = (id) => { currentPage = id; localStorage.setItem('deckPage', id); renderDeck(); };
+const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
+
+async function saveMacros(list, pages = S.pages) {
+  S.macros = list;
+  S.pages = pages;
+  renderDeck();
+  await rpc({ type: 'macrosSave', macros: list, pages });
+}
+
+function renderPages() {
+  const box = $('#deck-pages');
+  box.hidden = !(S.pages.length > 1 || deckEditing);
+  box.replaceChildren(...S.pages.map((p) => h('button', {
+    type: 'button', class: `page-tab ${p.id === pageOf() ? 'active' : ''}`, 'data-page': p.id,
+    onclick: () => setPage(p.id),
+  }, p.name)));
+  $('#deck-tools').hidden = !deckEditing;
+}
 
 function renderDeck() {
   const box = $('#deck');
   keyEls.clear();
+  renderPages();
   box.classList.toggle('editing', deckEditing);
   $('#deck-edit').textContent = deckEditing ? 'Готово' : 'Изменить';
-  const keys = S.macros.map((m, i) => {
-    const k = h('button', { class: 'key', style: `--kc:${m.color}`, title: m.name },
-      h('span', { class: 'ki' }, m.icon || '▶'), h('span', { class: 'kn' }, m.name || 'Без названия'));
-    let armTimer = null;
+  const page = pageOf();
+  const keys = S.macros.filter((m) => m.page === page).map((m) => {
+    const k = h('button', {
+      class: `key ${m.activeColor ? 'custom-lit' : ''}`, 'data-id': m.id,
+      style: `--kc:${m.color};--ka:${m.activeColor || m.color}`,
+      title: m.key ? `${m.name} — клавиша ${m.key}` : m.name,
+    }, h('span', { class: 'ki' }, m.icon || '▶'), h('span', { class: 'kn' }, m.name || 'Без названия'),
+    m.key ? h('span', { class: 'kk' }, m.key) : null);
+    k.classList.toggle('lit', S.macroStates[m.id] === true);
+    if (armed.has(m.id)) k.classList.add('armed');
     k.addEventListener('click', () => {
-      if (deckEditing) { openMacroEditor(i); return; }
-      vibrate();
-      if (m.confirm && !k.classList.contains('armed')) {
-        k.classList.add('armed');
-        armTimer = setTimeout(() => k.classList.remove('armed'), 3000);
-        return;
-      }
-      clearTimeout(armTimer);
-      k.classList.remove('armed');
-      rpc({ type: 'macroRun', macroId: m.id }).catch(toastErr);
+      if (!deckEditing) { pressMacro(m); return; }
+      if (!dragJustEnded) openMacroEditor(m.id);
     });
+    if (deckEditing) enableDrag(k);
     keyEls.set(m.id, k);
     return k;
   });
   if (deckEditing) {
-    keys.push(h('button', { class: 'key add', onclick: () => openMacroEditor(-1) },
+    keys.push(h('button', { class: 'key add', onclick: () => openMacroEditor(null) },
       h('span', { class: 'ki' }, '+'), h('span', { class: 'kn' }, 'Новая кнопка')));
-  } else if (!S.macros.length) {
-    keys.push(h('div', { class: 'empty deck-hint' },
-      'Здесь будут ваши кнопки. Нажмите «Изменить», чтобы создать первую: например, сменить сцену, выключить микрофон и написать в чат одним нажатием.'));
+  } else if (!keys.length) {
+    keys.push(h('div', { class: 'empty deck-hint' }, S.macros.length
+      ? 'На этой странице пока нет кнопок. Нажмите «Изменить», чтобы добавить.'
+      : 'Здесь будут ваши кнопки. Нажмите «Изменить», а затем «✨ Шаблоны», чтобы добавить готовые, или «+ Новая кнопка», чтобы собрать свою.'));
   }
   box.replaceChildren(...keys);
 }
 $('#deck-edit').addEventListener('click', () => { deckEditing = !deckEditing; renderDeck(); });
+
+function updateMacroStates(states) {
+  S.macroStates = states || {};
+  for (const [id, k] of keyEls) k.classList.toggle('lit', S.macroStates[id] === true);
+}
+
+// Нажатие: с подтверждением, если оно включено (работает и для клавиш)
+function pressMacro(m) {
+  vibrate();
+  const k = keyEls.get(m.id);
+  if (m.confirm && !armed.has(m.id)) {
+    k?.classList.add('armed');
+    if (!k) toast(`«${m.name}»: нажмите ещё раз, чтобы подтвердить`);
+    armed.set(m.id, setTimeout(() => { armed.delete(m.id); keyEls.get(m.id)?.classList.remove('armed'); }, 3000));
+    return;
+  }
+  clearTimeout(armed.get(m.id));
+  armed.delete(m.id);
+  k?.classList.remove('armed');
+  rpc({ type: 'macroRun', macroId: m.id }).catch(toastErr);
+}
 
 function onMacroRun({ id, state }) {
   const k = keyEls.get(id);
@@ -1110,26 +1163,231 @@ function onMacroRun({ id, state }) {
   if (state !== 'running') setTimeout(() => k.classList.remove(state), 1500);
 }
 
-let editIndex = -1;
+// ---------- Перетаскивание (мышь и палец) ----------
+
+function enableDrag(k) {
+  k.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const sx = e.clientX;
+    const sy = e.clientY;
+    let ghost = null;
+    let off = null;
+    const pageTabAt = (x, y) => document.elementFromPoint(x, y)?.closest('.page-tab');
+    const move = (ev) => {
+      if (!ghost) {
+        if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 8) return;
+        const r = k.getBoundingClientRect();
+        off = { x: sx - r.left, y: sy - r.top };
+        ghost = k.cloneNode(true);
+        ghost.classList.add('ghost');
+        ghost.style.width = `${r.width}px`;
+        ghost.style.height = `${r.height}px`;
+        document.body.append(ghost);
+        k.classList.add('dragging');
+      }
+      ghost.style.transform = `translate(${ev.clientX - off.x}px, ${ev.clientY - off.y}px) scale(1.05)`;
+      const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.key[data-id]');
+      if (over && over !== k && over.parentNode === k.parentNode) {
+        const all = [...k.parentNode.querySelectorAll('.key[data-id]')];
+        if (all.indexOf(over) > all.indexOf(k)) over.after(k); else over.before(k);
+      }
+      for (const t of document.querySelectorAll('.page-tab.drop')) t.classList.remove('drop');
+      const tab = pageTabAt(ev.clientX, ev.clientY);
+      if (tab && tab.dataset.page !== pageOf()) tab.classList.add('drop');
+    };
+    const up = (ev) => {
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', up);
+      removeEventListener('pointercancel', up);
+      if (!ghost) return;
+      ghost.remove();
+      k.classList.remove('dragging');
+      dragJustEnded = true;
+      setTimeout(() => { dragJustEnded = false; }, 60);
+      const tab = document.querySelector('.page-tab.drop');
+      tab?.classList.remove('drop');
+      if (tab && ev.type === 'pointerup') { moveToPage(k.dataset.id, tab.dataset.page); return; }
+      reorderPage([...k.parentNode.querySelectorAll('.key[data-id]')].map((x) => x.dataset.id));
+    };
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
+  });
+}
+
+function reorderPage(ids) {
+  const page = pageOf();
+  const queue = ids.map((id) => S.macros.find((m) => m.id === id)).filter(Boolean);
+  const list = S.macros.map((m) => (m.page === page ? queue.shift() : m));
+  saveMacros(list).catch(toastErr);
+}
+
+function moveToPage(id, page) {
+  const m = S.macros.find((x) => x.id === id);
+  if (!m) return;
+  saveMacros([...S.macros.filter((x) => x.id !== id), { ...m, page }])
+    .then(() => toast(`Кнопка перенесена на «${S.pages.find((p) => p.id === page)?.name}»`, 'ok'))
+    .catch(toastErr);
+}
+
+// ---------- Страницы ----------
+
+$('#page-add').addEventListener('click', act(async () => {
+  const name = prompt('Название новой страницы', `Страница ${S.pages.length + 1}`);
+  if (!name?.trim()) return;
+  const p = { id: newId(), name: name.trim().slice(0, 30) };
+  currentPage = p.id;
+  localStorage.setItem('deckPage', p.id);
+  await saveMacros(S.macros, [...S.pages, p]);
+}));
+
+$('#page-rename').addEventListener('click', act(async () => {
+  const p = S.pages.find((x) => x.id === pageOf());
+  const name = prompt('Новое название страницы', p.name);
+  if (!name?.trim()) return;
+  await saveMacros(S.macros, S.pages.map((x) => (x.id === p.id ? { ...x, name: name.trim().slice(0, 30) } : x)));
+}));
+
+$('#page-delete').addEventListener('click', act(async () => {
+  if (S.pages.length < 2) throw new Error('Нельзя удалить единственную страницу');
+  const p = S.pages.find((x) => x.id === pageOf());
+  const n = S.macros.filter((m) => m.page === p.id).length;
+  if (!confirm(n ? `Удалить страницу «${p.name}» и ${n} кноп. на ней?` : `Удалить страницу «${p.name}»?`)) return;
+  await saveMacros(S.macros.filter((m) => m.page !== p.id), S.pages.filter((x) => x.id !== p.id));
+}));
+
+// ---------- Клавиши ----------
+
+const KEY_NAMES = {
+  Space: 'Пробел', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'",
+  Comma: ',', Period: '.', Slash: '/', Backslash: '\\', Backquote: '`', Up: '↑', Down: '↓', Left: '←', Right: '→',
+};
+function comboOf(e) {
+  if (/^(Shift|Control|Alt|Meta|OS)(Left|Right)?$/.test(e.code) || !e.code) return null;
+  let k = e.code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Numpad/, 'Num').replace(/^Arrow/, '');
+  k = KEY_NAMES[k] || k;
+  return [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Meta', k].filter(Boolean).join('+');
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.repeat || document.querySelector('dialog[open]')) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  const c = comboOf(e);
+  const m = c && S.macros.find((x) => x.key === c);
+  if (!m) return;
+  e.preventDefault();
+  pressMacro(m);
+});
+
+function updateKeyHint() {
+  const key = $('#macro-key').value;
+  const other = key && S.macros.find((m) => m.key === key && m.id !== editId);
+  const hint = $('#macro-key-hint');
+  hint.classList.toggle('warn', !!other);
+  hint.textContent = other
+    ? `Клавиша ${key} уже назначена кнопке «${other.name}». При сохранении она останется только у этой кнопки.`
+    : key ? 'Клавиша работает, пока окно панели открыто и активно (в OBS — когда док в фокусе).' : '';
+}
+
+$('#macro-key').addEventListener('keydown', (e) => {
+  if (e.key === 'Tab') return;
+  e.preventDefault();
+  e.stopPropagation(); // не закрывать диалог по Escape
+  if (e.key === 'Escape') { e.target.blur(); return; }
+  if ((e.key === 'Backspace' || e.key === 'Delete') && !e.ctrlKey && !e.altKey && !e.shiftKey) { e.target.value = ''; updateKeyHint(); return; }
+  const c = comboOf(e);
+  if (c) { e.target.value = c; updateKeyHint(); }
+});
+$('#macro-key-clear').addEventListener('click', () => { $('#macro-key').value = ''; updateKeyHint(); });
+
+// ---------- Подсветка ----------
+
+const STATES = {
+  auto: { label: 'Авто — по первому действию', fields: [] },
+  none: { label: 'Не подсвечивать', fields: [] },
+  muted: { label: 'Звук выключен', fields: [['input', 'Источник звука', 'audio']] },
+  sourceVisible: { label: 'Источник показан', fields: [['scene', 'Сцена', 'scenes'], ['source', 'Источник', 'sceneSources']] },
+  filterOn: { label: 'Фильтр включён', fields: [['source', 'Источник или сцена', 'sources'], ['filter', 'Фильтр', 'filters']] },
+  scene: { label: 'Сцена в эфире', fields: [['scene', 'Сцена', 'scenes']] },
+  streaming: { label: 'Идёт эфир', fields: [] },
+  recording: { label: 'Идёт запись', fields: [] },
+  replay: { label: 'Буфер повтора включён', fields: [] },
+  vcam: { label: 'Виртуальная камера включена', fields: [] },
+};
+$('#macro-state-type').replaceChildren(...Object.entries(STATES).map(([v, s]) => h('option', { value: v }, s.label)));
+$('#macro-state-type').addEventListener('change', (e) => { editState = { type: e.target.value }; renderStateFields(); });
+
+let editState = { type: 'auto' };
+
+function autoStateText() {
+  const a = editActions[0];
+  const map = { mute: 'звук выключен', source: 'источник показан', filter: 'фильтр включён', scene: 'эта сцена в эфире', stream: 'идёт эфир', record: 'идёт запись', vcam: 'виртуальная камера включена' };
+  const t = a?.type === 'replay' ? (a.mode === 'toggle' ? 'буфер повтора включён' : null) : map[a?.type];
+  return t ? `Кнопка будет гореть, когда ${t}.` : 'У первого действия нет состояния — кнопка не будет гореть.';
+}
+
+function renderStateFields() {
+  const def = STATES[editState.type] || STATES.auto;
+  $('#macro-state-type').value = editState.type in STATES ? editState.type : 'auto';
+  $('#macro-state-fields').replaceChildren(...def.fields.map(([key, label, src]) => fieldInput(editState, key, label, src)));
+  $('#macro-state-hint').textContent = editState.type === 'auto' ? autoStateText() : '';
+}
+
+// ---------- Редактор кнопки ----------
+
+let editId = null;
 let editActions = [];
 
-function openMacroEditor(i) {
-  editIndex = i;
-  const m = i >= 0 ? S.macros[i] : { name: '', icon: '', color: '#2a2a30', confirm: false, actions: [] };
-  editActions = JSON.parse(JSON.stringify(m.actions));
+function openMacroEditor(id) {
+  editId = id;
+  const m = (id && S.macros.find((x) => x.id === id)) || {
+    name: '', icon: '', color: '#2a2a30', activeColor: '', confirm: false, key: '', state: { type: 'auto' }, actions: [], page: pageOf(),
+  };
+  editActions = JSON.parse(JSON.stringify(m.actions || []));
+  editState = JSON.parse(JSON.stringify(m.state || { type: 'auto' }));
   const f = $('#macro-form');
   f.mname.value = m.name;
   f.icon.value = m.icon;
   f.color.value = m.color;
-  f.confirm.checked = m.confirm;
-  $('#macro-delete').hidden = i < 0;
-  $('#macro-left').hidden = i < 0;
-  $('#macro-right').hidden = i < 0;
+  f.useActive.checked = !!m.activeColor;
+  f.activeColor.value = m.activeColor || '#dc2626';
+  f.confirm.checked = !!m.confirm;
+  f.mkey.value = m.key || '';
+  $('#macro-page').replaceChildren(...S.pages.map((p) => h('option', { value: p.id, selected: p.id === (m.page || pageOf()) }, p.name)));
+  for (const b of ['#macro-delete', '#macro-dup', '#macro-left', '#macro-right']) $(b).hidden = !id;
   fillDatalists();
   if (S.obs.connected) obs('GetHotkeyList').then((r) => fillDl('dl-hotkeys', r.hotkeys)).catch(() => {});
   renderMacroActions();
+  renderStateFields();
+  updateKeyHint();
   $('#dlg-macro').returnValue = '';
   $('#dlg-macro').showModal();
+}
+
+function collectEditor() {
+  const f = $('#macro-form');
+  return {
+    id: editId || newId(),
+    page: f.mpage.value || pageOf(),
+    name: f.mname.value.trim(),
+    icon: f.icon.value.trim(),
+    color: f.color.value,
+    activeColor: f.useActive.checked ? f.activeColor.value : '',
+    confirm: f.confirm.checked,
+    key: f.mkey.value,
+    state: editState,
+    actions: editActions,
+  };
+}
+
+// Новая или изменённая кнопка встаёт на своё место; клавиша остаётся только у неё.
+function withMacro(list, m, afterId) {
+  const out = list.map((x) => (x.key && x.key === m.key && x.id !== m.id ? { ...x, key: '' } : x));
+  const i = out.findIndex((x) => x.id === m.id);
+  if (i >= 0) out[i] = m;
+  else if (afterId) out.splice(out.findIndex((x) => x.id === afterId) + 1, 0, m);
+  else out.push(m);
+  return out;
 }
 
 function dynamicList(label, a, key, load) {
@@ -1146,7 +1404,7 @@ function dynamicList(label, a, key, load) {
 function fieldInput(a, key, label, src) {
   if (src && typeof src === 'object') {
     if (!(key in a)) a[key] = Object.keys(src)[0];
-    return h('label', null, label, h('select', { onchange: (e) => { a[key] = e.target.value; } },
+    return h('label', null, label, h('select', { onchange: (e) => { a[key] = e.target.value; if (a === editActions[0]) renderStateFields(); } },
       Object.entries(src).map(([v, t]) => h('option', { value: v, selected: String(a[key]) === v }, t))));
   }
   if (src === 'number') {
@@ -1169,6 +1427,7 @@ function fieldInput(a, key, label, src) {
 
 function renderMacroActions() {
   const box = $('#macro-actions');
+  if (editState.type === 'auto') $('#macro-state-hint').textContent = autoStateText();
   if (!editActions.length) {
     box.replaceChildren(h('div', { class: 'empty' }, 'Добавьте действия ниже: они выполнятся по порядку.'));
     return;
@@ -1199,48 +1458,139 @@ $('#macro-add').addEventListener('click', () => {
   $('#macro-actions').lastElementChild?.scrollIntoView({ block: 'nearest' });
 });
 
-const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
-
-async function saveMacros(list) {
-  S.macros = list;
-  renderDeck();
-  await rpc({ type: 'macrosSave', macros: list });
-}
-
 $('#dlg-macro').addEventListener('close', act(async () => {
   if ($('#dlg-macro').returnValue !== 'save') return;
-  const f = $('#macro-form');
-  const m = {
-    id: editIndex >= 0 ? S.macros[editIndex].id : newId(),
-    name: f.mname.value.trim(),
-    icon: f.icon.value.trim(),
-    color: f.color.value,
-    confirm: f.confirm.checked,
-    actions: editActions,
-  };
-  const list = [...S.macros];
-  if (editIndex >= 0) list[editIndex] = m; else list.push(m);
-  await saveMacros(list);
+  await saveMacros(withMacro(S.macros, collectEditor()));
   toast('Кнопка сохранена', 'ok');
 }));
 
 $('#macro-delete').addEventListener('click', act(async () => {
   if (!confirm('Удалить эту кнопку?')) return;
-  const list = S.macros.filter((_, i) => i !== editIndex);
   $('#dlg-macro').close();
-  await saveMacros(list);
+  await saveMacros(S.macros.filter((m) => m.id !== editId));
 }));
 
-async function moveMacro(d) {
-  const j = editIndex + d;
-  if (editIndex < 0 || j < 0 || j >= S.macros.length) return;
-  const list = [...S.macros];
-  [list[editIndex], list[j]] = [list[j], list[editIndex]];
-  editIndex = j;
-  await saveMacros(list);
+$('#macro-dup').addEventListener('click', act(async () => {
+  const m = collectEditor();
+  const copy = { ...JSON.parse(JSON.stringify(m)), id: newId(), name: `${m.name || 'Кнопка'} (копия)`.slice(0, 40), key: '' };
+  $('#dlg-macro').close();
+  await saveMacros(withMacro(withMacro(S.macros, m), copy, m.id));
+  toast('Копия создана', 'ok');
+  openMacroEditor(copy.id);
+}));
+
+function moveMacro(d) {
+  const ids = S.macros.filter((m) => m.page === pageOf()).map((m) => m.id);
+  const i = ids.indexOf(editId);
+  const j = i + d;
+  if (i < 0 || j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  reorderPage(ids);
 }
-$('#macro-left').addEventListener('click', act(() => moveMacro(-1)));
-$('#macro-right').addEventListener('click', act(() => moveMacro(1)));
+$('#macro-left').addEventListener('click', () => moveMacro(-1));
+$('#macro-right').addEventListener('click', () => moveMacro(1));
+
+// ---------- Шаблоны ----------
+
+const findName = (list, re) => list.find((n) => re.test(n)) || list[0] || '';
+
+function templates() {
+  const audio = S.inputs.map((i) => i.name);
+  const texts = S.allInputs.filter((i) => isTextKind(i.kind)).map((i) => i.name);
+  const mic = findName(audio, /mic|микро|aux/i);
+  const desk = findName(audio, /desktop|рабоч|стол|пк/i);
+  const scene = (re) => findName(S.scenes, re);
+  const cam = findName(S.allInputs.map((i) => i.name), /cam|веб|камер/i);
+  const deaths = findName(texts, /смерт|death|счёт|счет/i);
+  return [
+    { icon: '🎙️', name: 'Микрофон', color: '#065f46', activeColor: '#b91c1c', desc: 'Выключить / включить микрофон. Горит красным, пока выключен', actions: [{ type: 'mute', input: mic, mode: 'toggle' }] },
+    { icon: '🔈', name: 'Звук ПК', color: '#155e75', activeColor: '#b91c1c', desc: 'Выключить / включить звук рабочего стола', actions: [{ type: 'mute', input: desk, mode: 'toggle' }] },
+    { icon: '🎬', name: 'Начало стрима', color: '#6d28d9', confirm: true, desc: 'Заставка, запуск эфира и приветствие в чат', actions: [{ type: 'scene', scene: scene(/начал|старт|start|intro|скоро/i) }, { type: 'stream', mode: 'start' }, { type: 'delay', ms: 15000 }, { type: 'chat', text: 'Стрим начался! Всем привет 👋' }], state: { type: 'streaming' } },
+    { icon: '☕', name: 'Перерыв', color: '#b45309', desc: 'Сцена перерыва, микрофон выкл, сообщение в чат', actions: [{ type: 'scene', scene: scene(/перерыв|break|brb|отош/i) }, { type: 'mute', input: mic, mode: 'mute' }, { type: 'chat', text: 'Небольшой перерыв, скоро вернусь!' }] },
+    { icon: '▶️', name: 'Вернулся', color: '#15803d', desc: 'Обратно в игру и микрофон вкл', actions: [{ type: 'scene', scene: scene(/игра|game|основ|main/i) }, { type: 'mute', input: mic, mode: 'unmute' }] },
+    { icon: '👋', name: 'Конец стрима', color: '#374151', confirm: true, desc: 'Финальная сцена, прощание и остановка эфира через 15 с', actions: [{ type: 'scene', scene: scene(/конец|end|outro|финал/i) }, { type: 'chat', text: 'Спасибо, что были с нами! До встречи 💜' }, { type: 'delay', ms: 15000 }, { type: 'stream', mode: 'stop' }], state: { type: 'none' } },
+    { icon: '📷', name: 'Вебка', color: '#0e7490', desc: 'Показать / скрыть вебкамеру в текущей сцене', actions: [{ type: 'source', scene: S.program || S.scenes[0] || '', source: cam, mode: 'toggle' }] },
+    { icon: '💀', name: 'Смерть +1', color: '#991b1b', desc: 'Прибавить 1 к счётчику в текстовом источнике', actions: [{ type: 'counter', input: deaths, step: 1 }] },
+    { icon: '↩️', name: 'Смерть −1', color: '#57534e', desc: 'Отнять 1, если нажали случайно', actions: [{ type: 'counter', input: deaths, step: -1 }] },
+    { icon: '📍', name: 'Момент', color: '#7c3aed', desc: 'Отметить момент для монтажа', actions: [{ type: 'moment', marker: 'yes', replay: 'no' }] },
+    { icon: '✂️', name: 'Клип 30 с', color: '#1e3a8a', desc: 'Клип Twitch из последних 30 секунд', actions: [{ type: 'clip', duration: 30 }] },
+    { icon: '🔴', name: 'Запись', color: '#7f1d1d', activeColor: '#dc2626', desc: 'Начать / остановить запись. Горит, пока идёт запись', actions: [{ type: 'record', mode: 'toggle' }] },
+    { icon: '💾', name: 'Сохранить повтор', color: '#334155', desc: 'Сохранить последние секунды из буфера повтора', actions: [{ type: 'replay', mode: 'save' }], state: { type: 'replay' } },
+    { icon: '📢', name: 'Реклама 60 с', color: '#854d0e', confirm: true, desc: 'Запустить рекламу на Twitch', actions: [{ type: 'ad', length: '60' }] },
+  ];
+}
+
+$('#tpl-open').addEventListener('click', () => {
+  $('#templates').replaceChildren(...templates().map((t) => h('button', {
+    type: 'button', class: 'tpl',
+    onclick: act(async () => {
+      const m = {
+        id: newId(), page: pageOf(), name: t.name, icon: t.icon, color: t.color, activeColor: t.activeColor || '',
+        confirm: !!t.confirm, key: '', state: t.state || { type: 'auto' }, actions: t.actions,
+      };
+      $('#dlg-templates').close();
+      await saveMacros([...S.macros, m]);
+      toast('Кнопка добавлена — проверьте сцены и источники', 'ok');
+      openMacroEditor(m.id);
+    }),
+  }, h('span', { class: 'ti', style: `background:${t.color}` }, t.icon), h('b', null, t.name), h('small', null, t.desc))));
+  $('#dlg-templates').showModal();
+});
+
+// ---------- Экспорт и импорт ----------
+
+$('#macros-export').addEventListener('click', () => {
+  const data = { app: 'stream-panel', version: 1, exportedAt: new Date().toISOString(), pages: S.pages, macros: S.macros };
+  const a = h('a', {
+    href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })),
+    download: `stream-panel-buttons-${new Date().toISOString().slice(0, 10)}.json`,
+  });
+  document.body.append(a);
+  a.click();
+  a.remove();
+});
+
+let pendingImport = null;
+$('#macros-import').addEventListener('click', () => $('#import-file').click());
+$('#import-file').addEventListener('change', act(async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  let data;
+  try { data = JSON.parse(await file.text()); } catch { throw new Error('Это не файл кнопок (ошибка JSON)'); }
+  if (Array.isArray(data)) data = { pages: [], macros: data };
+  if (!Array.isArray(data?.macros)) throw new Error('В файле нет кнопок');
+  pendingImport = { pages: Array.isArray(data.pages) ? data.pages : [], macros: data.macros };
+  $('#import-info').textContent = `В файле ${data.macros.length} кноп. на ${Math.max(1, pendingImport.pages.length)} стр. Добавить их к вашим кнопкам или заменить все текущие?`;
+  $('#dlg-import').returnValue = '';
+  $('#dlg-import').showModal();
+}));
+
+$('#dlg-import').addEventListener('close', act(async () => {
+  const mode = $('#dlg-import').returnValue;
+  const data = pendingImport;
+  pendingImport = null;
+  if (!data || (mode !== 'add' && mode !== 'replace')) return;
+  if (mode === 'replace') {
+    if (!confirm('Все текущие кнопки будут удалены. Продолжить?')) return;
+    await saveMacros(data.macros, data.pages.length ? data.pages : [{ id: 'main', name: 'Основные' }]);
+  } else {
+    // Страницы с тем же названием объединяем, остальные добавляем; id делаем новыми, занятые клавиши снимаем.
+    const pages = [...S.pages];
+    const pageMap = {};
+    for (const p of data.pages) {
+      const same = pages.find((x) => x.name === p.name);
+      if (same) pageMap[p.id] = same.id;
+      else { const np = { id: newId(), name: p.name }; pages.push(np); pageMap[p.id] = np.id; }
+    }
+    const usedKeys = new Set(S.macros.map((m) => m.key).filter(Boolean));
+    const added = data.macros.map((m) => ({
+      ...m, id: newId(), page: pageMap[m.page] || pageOf(), key: m.key && !usedKeys.has(m.key) ? m.key : '',
+    }));
+    await saveMacros([...S.macros, ...added], pages);
+  }
+  toast('Кнопки загружены', 'ok');
+}));
 
 // ---------- Опросы и прогнозы ----------
 
