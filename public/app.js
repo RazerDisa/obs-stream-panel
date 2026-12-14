@@ -1,0 +1,1423 @@
+// Интерфейс панели. Без сборки и фреймворков: открывается в любом браузере.
+
+const $ = (s, root = document) => root.querySelector(s);
+
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'checked' || k === 'value' || k === 'disabled') el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : String(kid));
+  return el;
+}
+
+const svgIcon = (path) => {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 24 24');
+  s.innerHTML = path;
+  return s;
+};
+const ICON = {
+  speaker: '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 8.5a5 5 0 010 7M18.5 6a8.5 8.5 0 010 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  muted: '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9l6 6M22 9l-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  restart: '<path d="M12 5V2L7 6l5 4V7a5 5 0 11-5 5H5a7 7 0 107-7z"/>',
+  pause: '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>',
+  play: '<path d="M7 4l13 8-13 8z"/>',
+  save: '<path d="M5 3h11l3 3v15H5zM8 3v5h7V3M8 14h8v7H8z"/>',
+};
+
+// ---------- Состояние ----------
+
+const S = {
+  obs: { connected: false },
+  scenes: [], program: null, preview: null, studio: false,
+  transitions: [], transition: null, transitionDuration: null, transitionFixed: false,
+  itemsScene: null, items: [],
+  inputs: [],
+  out: { stream: {}, record: {}, replay: null, vcam: null },
+  stats: null, bitrate: null, lastBytes: null,
+  twitch: {}, settings: {},
+  allInputs: [], macros: [], alerts: {},
+};
+
+const fmtTime = (ms) => {
+  const t = Math.floor((ms || 0) / 1000);
+  return [Math.floor(t / 3600), Math.floor(t / 60) % 60, t % 60].map((n) => String(n).padStart(2, '0')).join(':');
+};
+const clock = (ts) => new Date(ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+const vibrate = () => navigator.vibrate?.(15);
+
+function toast(text, kind = '') {
+  const el = h('div', { class: `toast ${kind}` }, text);
+  $('#toasts').append(el);
+  setTimeout(() => el.remove(), kind === 'err' ? 5000 : 2500);
+}
+const toastErr = (e) => toast(e.message || String(e), 'err');
+const act = (fn) => async (...a) => { vibrate(); try { await fn(...a); } catch (e) { toastErr(e); } };
+
+// Кнопка с подтверждением: первое нажатие «взводит», второе выполняет.
+function confirmButton(btn, armedText, fn) {
+  let timer = null;
+  const original = () => btn.dataset.label;
+  btn.dataset.label = btn.textContent;
+  btn.addEventListener('click', act(async () => {
+    if (!btn.classList.contains('armed')) {
+      btn.classList.add('armed');
+      btn.textContent = armedText;
+      timer = setTimeout(() => { btn.classList.remove('armed'); btn.textContent = original(); }, 3000);
+      return;
+    }
+    clearTimeout(timer);
+    btn.classList.remove('armed');
+    btn.textContent = original();
+    await fn();
+  }));
+  return btn;
+}
+
+// ---------- Связь с сервером ----------
+
+let ws = null;
+let seq = 0;
+const pending = new Map();
+
+function connect() {
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws.onmessage = (e) => onMessage(JSON.parse(e.data));
+  ws.onopen = () => setBanner(null);
+  ws.onclose = () => {
+    setBanner('Нет связи с сервером панели. Переподключение…');
+    for (const p of pending.values()) p.reject(new Error('Нет связи с сервером'));
+    pending.clear();
+    setObsStatus({ connected: false, error: null });
+    setTimeout(connect, 2000);
+  };
+}
+
+function rpc(msg) {
+  return new Promise((resolve, reject) => {
+    if (!ws || ws.readyState !== 1) return reject(new Error('Нет связи с сервером'));
+    const id = ++seq;
+    pending.set(id, { resolve, reject });
+    ws.send(JSON.stringify({ ...msg, id }));
+    setTimeout(() => { if (pending.delete(id)) reject(new Error('Сервер не ответил')); }, 15000);
+  });
+}
+const obs = (requestType, requestData) => rpc({ type: 'obs', requestType, requestData });
+const tw = (action, params) => rpc({ type: 'twitch', action, params });
+
+function onMessage(m) {
+  switch (m.type) {
+    case 'authRequired': {
+      const saved = localStorage.getItem('panelPassword');
+      if (saved) ws.send(JSON.stringify({ type: 'auth', password: saved }));
+      else showAuth(false);
+      break;
+    }
+    case 'authFailed':
+      localStorage.removeItem('panelPassword');
+      showAuth(true);
+      break;
+    case 'authOk':
+      if ($('#dlg-auth').open) $('#dlg-auth').close();
+      break;
+    case 'state':
+      S.settings = m.settings;
+      S.macros = m.macros || [];
+      S.alerts = m.alerts || {};
+      setObsStatus(m.obs);
+      setTwitch(m.twitch);
+      renderDeck();
+      renderAlerts();
+      break;
+    case 'macros': S.macros = m.macros; renderDeck(); break;
+    case 'macroRun': onMacroRun(m); break;
+    case 'obsStatus': setObsStatus(m); break;
+    case 'obsEvent': onObsEvent(m.eventType, m.eventData); break;
+    case 'meters': updateMeters(m.inputs); break;
+    case 'twitchState': setTwitch(m.state); break;
+    case 'twitchHistory':
+      $('#chat').replaceChildren(...m.chat.map(chatLine));
+      $('#events').replaceChildren(...m.events.slice().reverse().map(eventLine));
+      scrollChat(true);
+      break;
+    case 'chat': addChat(m.message); break;
+    case 'twitchEvent':
+      $('#events').prepend(eventLine(m.event));
+      while ($('#events').children.length > 60) $('#events').lastChild.remove();
+      toast(m.event.text, 'ok');
+      break;
+    case 'response': {
+      const p = pending.get(m.id);
+      if (!p) return;
+      pending.delete(m.id);
+      m.ok ? p.resolve(m.data) : p.reject(new Error(m.error));
+      break;
+    }
+  }
+}
+
+function showAuth(failed) {
+  $('#auth-error').hidden = !failed;
+  if (!$('#dlg-auth').open) $('#dlg-auth').showModal();
+}
+$('#auth-form').addEventListener('submit', () => {
+  const pw = new FormData($('#auth-form')).get('password');
+  localStorage.setItem('panelPassword', pw);
+  ws.send(JSON.stringify({ type: 'auth', password: pw }));
+});
+$('#dlg-auth').addEventListener('cancel', (e) => e.preventDefault());
+
+function setBanner(text) {
+  $('#banner').hidden = !text;
+  $('#banner').textContent = text || '';
+}
+
+// ---------- OBS: подключение и загрузка ----------
+
+let statsTimer = null;
+
+function setObsStatus(st) {
+  const was = S.obs.connected;
+  S.obs = st;
+  const pill = $('#pill-obs');
+  pill.classList.toggle('on', !!st.connected);
+  pill.classList.toggle('err', !st.connected && !!st.error);
+  pill.title = st.connected ? `OBS подключён (${st.url})` : (st.error || 'OBS не подключён');
+
+  if (st.connected && !was) {
+    loadAll();
+    clearInterval(statsTimer);
+    statsTimer = setInterval(pollStats, 2000);
+  }
+  if (!st.connected) {
+    clearInterval(statsTimer);
+    S.out = { stream: {}, record: {}, replay: null, vcam: null };
+    S.stats = null;
+    renderAllObs();
+  }
+}
+
+async function loadAll() {
+  try {
+    await Promise.all([loadScenes(), loadStudio(), loadTransitions(), loadInputs(), loadOutputs()]);
+    await loadItems();
+    pollStats();
+  } catch (e) { toastErr(e); }
+}
+
+function renderAllObs() {
+  renderTexts();
+  renderOutputs(); renderStats(); renderScenes(); renderTransitionBar(); renderSources(); renderMixer(); renderTopPills();
+}
+
+async function loadScenes() {
+  const r = await obs('GetSceneList');
+  S.scenes = r.scenes.slice().reverse().map((s) => s.sceneName); // порядок как в OBS
+  S.program = r.currentProgramSceneName;
+  S.preview = r.currentPreviewSceneName;
+  renderScenes();
+}
+
+async function loadStudio() {
+  S.studio = (await obs('GetStudioModeEnabled')).studioModeEnabled;
+  $('#studio-toggle').checked = S.studio;
+  renderTransitionBar();
+}
+
+async function loadTransitions() {
+  const [list, cur] = await Promise.all([obs('GetSceneTransitionList'), obs('GetCurrentSceneTransition').catch(() => null)]);
+  S.transitions = list.transitions.map((t) => t.transitionName);
+  S.transition = list.currentSceneTransitionName;
+  S.transitionDuration = cur?.transitionDuration ?? null;
+  S.transitionFixed = !!cur?.transitionFixed;
+  renderTransitionBar();
+}
+
+const itemsScene = () => (S.studio && S.preview ? S.preview : S.program);
+
+async function loadItems() {
+  const scene = itemsScene();
+  if (!scene) { S.items = []; renderSources(); return; }
+  const r = await obs('GetSceneItemList', { sceneName: scene });
+  S.itemsScene = scene;
+  S.items = r.sceneItems.slice().reverse(); // верхний слой сверху, как в OBS
+  renderSources();
+}
+
+async function loadInputs() {
+  const { inputs } = await obs('GetInputList');
+  S.allInputs = inputs.map((i) => ({ name: i.inputName, kind: i.inputKind || '' }));
+  renderTexts();
+  fillDatalists();
+  const res = await Promise.all(inputs.map(async (i) => {
+    try {
+      const [v, m] = await Promise.all([
+        obs('GetInputVolume', { inputName: i.inputName }),
+        obs('GetInputMute', { inputName: i.inputName }),
+      ]);
+      return { name: i.inputName, kind: i.inputKind, mul: v.inputVolumeMul, db: v.inputVolumeDb, muted: m.inputMuted };
+    } catch { return null; } // у источника нет звука
+  }));
+  S.inputs = res.filter(Boolean);
+  renderMixer();
+}
+
+async function loadOutputs() {
+  const [stream, record, replay, vcam] = await Promise.all([
+    obs('GetStreamStatus'),
+    obs('GetRecordStatus'),
+    obs('GetReplayBufferStatus').catch(() => null),
+    obs('GetVirtualCamStatus').catch(() => null),
+  ]);
+  S.out.stream = stream;
+  S.out.record = record;
+  S.out.replay = replay;
+  S.out.vcam = vcam;
+  renderOutputs();
+  renderTopPills();
+}
+
+async function pollStats() {
+  if (!S.obs.connected || document.hidden) return;
+  try {
+    const [stats, stream, record] = await Promise.all([obs('GetStats'), obs('GetStreamStatus'), obs('GetRecordStatus')]);
+    const now = performance.now();
+    if (stream.outputActive && S.lastBytes && stream.outputBytes >= S.lastBytes.bytes) {
+      S.bitrate = ((stream.outputBytes - S.lastBytes.bytes) * 8) / ((now - S.lastBytes.t) / 1000) / 1000;
+    } else if (!stream.outputActive) S.bitrate = null;
+    S.lastBytes = { bytes: stream.outputBytes, t: now };
+    S.stats = stats;
+    const streamChanged = stream.outputActive !== S.out.stream.outputActive || stream.outputReconnecting !== S.out.stream.outputReconnecting;
+    const recChanged = record.outputActive !== S.out.record.outputActive || record.outputPaused !== S.out.record.outputPaused;
+    S.out.stream = stream;
+    S.out.record = record;
+    if (streamChanged || recChanged) renderOutputs();
+    renderStats();
+    renderTopPills();
+  } catch { /* временная ошибка, попробуем ещё */ }
+}
+document.addEventListener('visibilitychange', () => !document.hidden && pollStats());
+
+// ---------- OBS: события ----------
+
+function onObsEvent(type, d) {
+  switch (type) {
+    case 'StreamStateChanged':
+      S.out.stream = { ...S.out.stream, outputActive: d.outputActive, state: d.outputState,
+        outputReconnecting: d.outputState === 'OBS_WEBSOCKET_OUTPUT_RECONNECTING' };
+      if (!d.outputActive) S.bitrate = null;
+      if (d.outputState === 'OBS_WEBSOCKET_OUTPUT_STARTED') toast('Эфир запущен', 'ok');
+      if (d.outputState === 'OBS_WEBSOCKET_OUTPUT_STOPPED') toast('Эфир остановлен');
+      if (d.outputState === 'OBS_WEBSOCKET_OUTPUT_RECONNECTING') toast('Потеря соединения, OBS переподключается…', 'err');
+      renderOutputs(); renderTopPills();
+      if (d.outputState === 'OBS_WEBSOCKET_OUTPUT_STARTED' || d.outputState === 'OBS_WEBSOCKET_OUTPUT_STOPPED') pollStats();
+      break;
+    case 'RecordStateChanged':
+      S.out.record = { ...S.out.record, outputActive: d.outputActive, state: d.outputState,
+        outputPaused: d.outputState === 'OBS_WEBSOCKET_OUTPUT_PAUSED' };
+      if (d.outputState === 'OBS_WEBSOCKET_OUTPUT_STOPPED' && d.outputPath) toast(`Запись сохранена: ${d.outputPath}`, 'ok');
+      renderOutputs(); renderTopPills();
+      break;
+    case 'ReplayBufferStateChanged':
+      S.out.replay = { ...(S.out.replay || {}), outputActive: d.outputActive };
+      renderOutputs();
+      break;
+    case 'ReplayBufferSaved':
+      toast('Повтор сохранён', 'ok');
+      break;
+    case 'VirtualcamStateChanged':
+      S.out.vcam = { ...(S.out.vcam || {}), outputActive: d.outputActive };
+      renderOutputs();
+      break;
+    case 'CurrentProgramSceneChanged':
+      S.program = d.sceneName;
+      renderScenes();
+      if (!S.studio) loadItems().catch(toastErr);
+      break;
+    case 'CurrentPreviewSceneChanged':
+      S.preview = d.sceneName;
+      renderScenes();
+      if (S.studio) loadItems().catch(toastErr);
+      break;
+    case 'StudioModeStateChanged':
+      S.studio = d.studioModeEnabled;
+      $('#studio-toggle').checked = S.studio;
+      loadScenes().then(loadItems).catch(toastErr);
+      renderTransitionBar();
+      break;
+    case 'SceneListChanged':
+    case 'SceneCreated':
+    case 'SceneRemoved':
+    case 'SceneNameChanged':
+      loadScenes().catch(toastErr);
+      break;
+    case 'SceneItemEnableStateChanged':
+      if (d.sceneName === S.itemsScene) {
+        const it = S.items.find((i) => i.sceneItemId === d.sceneItemId);
+        if (it) { it.sceneItemEnabled = d.sceneItemEnabled; renderSources(); }
+      }
+      break;
+    case 'SceneItemCreated':
+    case 'SceneItemRemoved':
+    case 'SceneItemListReindexed':
+      if (d.sceneName === S.itemsScene) loadItems().catch(toastErr);
+      break;
+    case 'InputMuteStateChanged': {
+      const i = S.inputs.find((x) => x.name === d.inputName);
+      if (i) { i.muted = d.inputMuted; updateChannel(i); }
+      break;
+    }
+    case 'InputVolumeChanged': {
+      const i = S.inputs.find((x) => x.name === d.inputName);
+      if (i) { i.mul = d.inputVolumeMul; i.db = d.inputVolumeDb; updateChannel(i); }
+      break;
+    }
+    case 'InputSettingsChanged':
+      if (isText(d.inputName) && 'text' in (d.inputSettings || {})) updateText(d.inputName, d.inputSettings.text);
+      break;
+    case 'SourceFilterEnableStateChanged':
+    case 'SourceFilterCreated':
+    case 'SourceFilterRemoved':
+    case 'SourceFilterNameChanged':
+    case 'SourceFilterListReindexed':
+      if ($('#dlg-filters').open && d.sourceName === filtersSource) loadFilters().catch(toastErr);
+      break;
+    case 'InputCreated':
+    case 'InputRemoved':
+    case 'InputNameChanged':
+      loadInputs().catch(toastErr);
+      if (type !== 'InputCreated') loadItems().catch(toastErr);
+      break;
+    case 'CurrentSceneTransitionChanged':
+    case 'CurrentSceneTransitionDurationChanged':
+    case 'SceneTransitionCreated':
+    case 'SceneTransitionRemoved':
+      loadTransitions().catch(toastErr);
+      break;
+  }
+}
+
+// ---------- Отрисовка: эфир ----------
+
+function renderTopPills() {
+  const st = S.out.stream;
+  $('#pill-live').hidden = !st.outputActive;
+  $('#live-time').textContent = st.outputReconnecting ? 'ПЕРЕПОДКЛ.' : (st.outputTimecode || '00:00:00.000').slice(0, 8);
+  const rec = S.out.record;
+  $('#pill-rec').hidden = !rec.outputActive;
+  $('#rec-time').textContent = rec.outputPaused ? 'ПАУЗА' : (rec.outputTimecode || '00:00:00.000').slice(0, 8);
+}
+
+function renderOutputs() {
+  const box = $('#outputs');
+  if (!S.obs.connected) {
+    box.replaceChildren(h('div', { class: 'empty', style: 'grid-column:1/-1' },
+      S.obs.error ? `OBS не подключён: ${S.obs.error}` : 'Подключение к OBS…',
+      h('br'), h('a', { href: '#', onclick: (e) => { e.preventDefault(); openSettings(); } }, 'Открыть настройки')));
+    return;
+  }
+  const st = S.out.stream;
+  const streamBtn = st.outputActive
+    ? confirmButton(h('button', { class: 'btn stream-btn stop' }, 'Остановить эфир'), 'Нажмите ещё раз, чтобы остановить', () => obs('StopStream'))
+    : confirmButton(h('button', { class: 'btn stream-btn go' }, 'Начать эфир'), 'Нажмите ещё раз, чтобы начать', () => obs('StartStream'));
+
+  const rec = S.out.record;
+  const recGroup = h('div', { class: 'out-group' },
+    rec.outputActive
+      ? confirmButton(h('button', { class: 'btn on' }, 'Стоп запись'), 'Точно?', () => obs('StopRecord'))
+      : h('button', { class: 'btn', onclick: act(() => obs('StartRecord')) }, 'Запись'),
+    rec.outputActive && h('button', {
+      class: `btn icon ${rec.outputPaused ? 'on' : ''}`,
+      title: rec.outputPaused ? 'Продолжить запись' : 'Пауза записи',
+      onclick: act(() => obs(rec.outputPaused ? 'ResumeRecord' : 'PauseRecord')),
+    }, svgIcon(rec.outputPaused ? ICON.play : ICON.pause)));
+
+  const rp = S.out.replay;
+  const replayGroup = h('div', { class: 'out-group' },
+    h('button', {
+      class: `btn ${rp?.outputActive ? 'on' : ''}`, disabled: !rp,
+      title: rp ? '' : 'Включите буфер повтора в настройках OBS → Вывод',
+      onclick: act(() => obs('ToggleReplayBuffer')),
+    }, 'Буфер повтора'),
+    rp?.outputActive && h('button', { class: 'btn icon', title: 'Сохранить повтор', onclick: act(() => obs('SaveReplayBuffer')) }, svgIcon(ICON.save)));
+
+  const vc = S.out.vcam;
+  const vcBtn = h('button', {
+    class: `btn ${vc?.outputActive ? 'on' : ''}`, disabled: !vc,
+    onclick: act(() => obs('ToggleVirtualCam')),
+  }, 'Виртуальная камера');
+
+  const shot = h('button', { class: 'btn', onclick: act(saveScreenshot) }, 'Скриншот сцены');
+
+  box.replaceChildren(streamBtn, recGroup, replayGroup, vcBtn, shot);
+}
+
+async function saveScreenshot() {
+  const r = await obs('GetSourceScreenshot', { sourceName: S.program, imageFormat: 'png', imageWidth: 1920 });
+  const a = h('a', { href: r.imageData, download: `${S.program}-${Date.now()}.png` });
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
+
+function renderStats() {
+  const box = $('#stats');
+  const s = S.stats;
+  if (!s) { box.replaceChildren(h('div', { class: 'empty' }, '—')); return; }
+  const st = S.out.stream;
+  const pct = (a, b) => (b ? (a / b) * 100 : 0);
+  const level = (p) => (p > 5 ? 'bad' : p > 0.5 ? 'warn' : '');
+  const frames = (skipped, total) => {
+    const p = pct(skipped, total);
+    return { v: `${skipped} (${p.toFixed(1)}%)`, cls: level(p) };
+  };
+  const net = frames(st.outputSkippedFrames || 0, st.outputTotalFrames || 0);
+  const enc = frames(s.outputSkippedFrames, s.outputTotalFrames);
+  const rnd = frames(s.renderSkippedFrames, s.renderTotalFrames);
+  const items = [
+    ['FPS', s.activeFps.toFixed(1), s.activeFps < 25 ? 'warn' : ''],
+    ['Битрейт', S.bitrate != null ? `${Math.round(S.bitrate)} кбит/с` : '—'],
+    ['Потери сети', st.outputActive ? net.v : '—', st.outputActive ? net.cls : ''],
+    ['Потери энкодера', enc.v, enc.cls],
+    ['Потери рендера', rnd.v, rnd.cls],
+    ['Перегрузка сети', st.outputActive && st.outputCongestion != null ? `${Math.round(st.outputCongestion * 100)}%` : '—',
+      st.outputCongestion > 0.3 ? 'bad' : st.outputCongestion > 0.1 ? 'warn' : ''],
+    ['CPU', `${s.cpuUsage.toFixed(1)}%`, s.cpuUsage > 85 ? 'warn' : ''],
+    ['Память', `${Math.round(s.memoryUsage)} МБ`],
+    ['Кадр', `${s.averageFrameRenderTime.toFixed(1)} мс`],
+    ['Свободно', `${(s.availableDiskSpace / 1024).toFixed(1)} ГБ`, s.availableDiskSpace < 10240 ? 'warn' : ''],
+  ];
+  box.replaceChildren(...items.map(([k, v, cls]) => h('div', { class: `stat ${cls || ''}` }, h('small', null, k), h('b', null, v))));
+}
+
+// ---------- Отрисовка: сцены ----------
+
+function renderScenes() {
+  const box = $('#scenes');
+  if (!S.obs.connected) { box.replaceChildren(h('div', { class: 'empty' }, 'OBS не подключён')); return; }
+  box.replaceChildren(...S.scenes.map((name) => {
+    const isProgram = name === S.program;
+    const isPreview = S.studio && name === S.preview;
+    return h('button', {
+      class: `scene ${isProgram ? 'program' : ''} ${isPreview ? 'preview' : ''}`,
+      onclick: act(() => (S.studio
+        ? obs('SetCurrentPreviewScene', { sceneName: name })
+        : obs('SetCurrentProgramScene', { sceneName: name }))),
+    }, name, h('span', { class: 'tag' }, isProgram ? 'ЭФИР' : isPreview ? 'ПРЕВЬЮ' : ''));
+  }));
+}
+
+$('#studio-toggle').addEventListener('change', act(async (e) => {
+  try { await obs('SetStudioModeEnabled', { studioModeEnabled: e.target.checked }); }
+  catch (err) { e.target.checked = S.studio; throw err; }
+}));
+
+function renderTransitionBar() {
+  const box = $('#transition-bar');
+  if (!S.obs.connected) { box.replaceChildren(); return; }
+  const select = h('select', {
+    'aria-label': 'Переход',
+    onchange: act((e) => obs('SetCurrentSceneTransition', { transitionName: e.target.value })),
+  }, S.transitions.map((t) => h('option', { value: t, selected: t === S.transition }, t)));
+  const dur = !S.transitionFixed && S.transitionDuration != null && h('input', {
+    type: 'number', min: 50, max: 20000, step: 50, value: S.transitionDuration, title: 'Длительность, мс',
+    onchange: act((e) => obs('SetCurrentSceneTransitionDuration', { transitionDuration: Number(e.target.value) })),
+  });
+  box.replaceChildren(...[select, dur, dur && h('span', { class: 'muted' }, 'мс'),
+    S.studio && h('button', { class: 'btn primary', onclick: act(() => obs('TriggerStudioModeTransition')) }, 'Переход ▶ в эфир'),
+  ].filter(Boolean));
+}
+
+const MEDIA_KINDS = ['ffmpeg_source', 'vlc_source'];
+
+function renderSources() {
+  const box = $('#sources');
+  $('#sources-title').textContent = S.itemsScene ? `Источники: ${S.itemsScene}` : 'Источники';
+  $('#scene-filters').hidden = !S.obs.connected || !S.itemsScene;
+  if (!S.obs.connected || !S.items.length) {
+    box.replaceChildren(h('div', { class: 'empty' }, S.obs.connected ? 'В сцене нет источников' : ''));
+    return;
+  }
+  box.replaceChildren(...S.items.map((it) => {
+    const id = `src-${it.sceneItemId}`;
+    return h('div', { class: `row ${it.sceneItemEnabled ? '' : 'off'}` },
+      h('label', { class: 'name', for: id }, it.sourceName),
+      h('button', { class: 'btn small', title: 'Фильтры', onclick: () => openFilters(it.sourceName) }, 'FX'),
+      MEDIA_KINDS.includes(it.inputKind) && h('button', {
+        class: 'btn small', title: 'Перезапустить медиа',
+        onclick: act(() => obs('TriggerMediaInputAction', { inputName: it.sourceName, mediaAction: 'OBS_WEBSOCKET_MEDIA_INPUT_ACTION_RESTART' })),
+      }, svgIcon(ICON.restart)),
+      h('label', { class: 'switch-label' },
+        h('input', {
+          type: 'checkbox', id, checked: it.sceneItemEnabled,
+          onchange: act(async (e) => {
+            try {
+              await obs('SetSceneItemEnabled', { sceneName: S.itemsScene, sceneItemId: it.sceneItemId, sceneItemEnabled: e.target.checked });
+            } catch (err) { e.target.checked = it.sceneItemEnabled; throw err; }
+          }),
+        }),
+        h('span', { class: 'switch' })));
+  }));
+}
+
+// ---------- Отрисовка: микшер ----------
+// Фейдер кубический, как в OBS: позиция = кубический корень из множителя громкости.
+
+const channelEls = new Map();
+const dbText = (mul) => (mul <= 0.00001 ? '-∞ дБ' : `${(20 * Math.log10(mul)).toFixed(1)} дБ`);
+
+function renderMixer() {
+  const box = $('#mixer');
+  channelEls.clear();
+  if (!S.obs.connected || !S.inputs.length) {
+    box.replaceChildren(h('div', { class: 'empty' }, S.obs.connected ? 'Нет источников со звуком' : 'OBS не подключён'));
+    return;
+  }
+  box.replaceChildren(...S.inputs.map((inp) => {
+    const cover = h('div', { class: 'cover' });
+    const db = h('span', { class: 'db' });
+    const mute = h('button', { class: 'mute', onclick: act(() => obs('ToggleInputMute', { inputName: inp.name })) });
+    let dragging = false;
+    let last = 0;
+    let timer = null;
+    const send = (mul) => obs('SetInputVolume', { inputName: inp.name, inputVolumeMul: mul }).catch(toastErr);
+    const slider = h('input', {
+      type: 'range', min: 0, max: 1000, step: 1, 'aria-label': `Громкость ${inp.name}`,
+      oninput: (e) => {
+        const mul = (e.target.value / 1000) ** 3;
+        inp.mul = mul;
+        db.textContent = dbText(mul);
+        // Не чаще 12 раз в секунду, последнее значение всегда уходит
+        clearTimeout(timer);
+        const now = Date.now();
+        if (now - last > 80) { last = now; send(mul); } else timer = setTimeout(() => send(mul), 90);
+      },
+      onpointerdown: () => { dragging = true; },
+      onpointerup: () => { dragging = false; },
+      onblur: () => { dragging = false; },
+    });
+    const el = h('div', { class: 'ch' },
+      h('div', { class: 'ch-top' }, h('span', { class: 'name', title: inp.name }, inp.name), db,
+        h('button', { class: 'btn small', title: 'Фильтры', onclick: () => openFilters(inp.name) }, 'FX'), mute),
+      h('div', { class: 'meter' }, cover),
+      slider);
+    channelEls.set(inp.name, { el, cover, db, mute, slider, isDragging: () => dragging });
+    updateChannel(inp);
+    return el;
+  }));
+}
+
+function updateChannel(inp) {
+  const c = channelEls.get(inp.name);
+  if (!c) return;
+  if (!c.isDragging()) {
+    c.slider.value = Math.round(Math.cbrt(inp.mul) * 1000);
+    c.db.textContent = dbText(inp.mul);
+  }
+  c.el.classList.toggle('is-muted', inp.muted);
+  c.mute.classList.toggle('muted', inp.muted);
+  c.mute.title = inp.muted ? 'Включить звук' : 'Выключить звук';
+  c.mute.replaceChildren(svgIcon(inp.muted ? ICON.muted : ICON.speaker));
+}
+
+function updateMeters(list) {
+  for (const { name, peak } of list) {
+    const c = channelEls.get(name);
+    if (!c) continue;
+    const dB = peak > 0 ? 20 * Math.log10(peak) : -100;
+    const pct = Math.max(0, Math.min(100, ((dB + 60) / 60) * 100));
+    c.cover.style.width = `${100 - pct}%`;
+  }
+}
+
+// ---------- Twitch ----------
+
+let twMode = null;
+let twRefs = {};
+
+function setTwitch(st) {
+  S.twitch = st;
+  const pill = $('#pill-twitch');
+  pill.classList.toggle('on', st.loggedIn && st.eventsub === 'connected');
+  pill.classList.toggle('err', !!st.error || (st.loggedIn && st.eventsub === 'disconnected'));
+  pill.title = !st.configured ? 'Twitch не настроен' : !st.loggedIn ? 'Вход в Twitch не выполнен'
+    : `${st.user.displayName} · события: ${st.eventsub}`;
+
+  const live = st.stream?.live;
+  $('#pill-viewers').hidden = !live;
+  if (live) $('#viewers').textContent = st.stream.viewers;
+
+  const mode = !st.configured ? 'setup' : st.loggedIn ? 'main' : st.device ? 'device' : 'login';
+  if (mode !== twMode) { twMode = mode; buildTwitch(); }
+  else if (mode === 'main') updateTwitchMain();
+  renderInteractive();
+  $('#chat-form').hidden = !st.loggedIn;
+}
+
+function buildTwitch() {
+  const st = S.twitch;
+  const box = $('#twitch');
+  twRefs = {};
+  const err = st.error ? h('p', { class: 'error' }, st.error) : null;
+
+  if (twMode === 'setup') {
+    box.replaceChildren(
+      h('p', { class: 'muted' }, 'Чтобы управлять каналом, подключите приложение Twitch:'),
+      h('ol', { class: 'steps' },
+        h('li', null, 'Откройте ', h('a', { href: 'https://dev.twitch.tv/console/apps/create', target: '_blank', rel: 'noopener' }, 'dev.twitch.tv/console'), ' и создайте приложение.'),
+        h('li', null, 'OAuth Redirect URL: http://localhost, категория: Broadcaster Suite.'),
+        h('li', null, 'Тип клиента: Public.'),
+        h('li', null, 'Скопируйте Client ID в настройки панели.')),
+      h('button', { class: 'btn primary', onclick: openSettings }, 'Открыть настройки'));
+    return;
+  }
+  if (twMode === 'login') {
+    box.replaceChildren(err || '',
+      h('p', { class: 'muted' }, 'Войдите, чтобы менять название и категорию стрима, видеть чат, фолловы, подписки и рейды.'),
+      h('button', { class: 'btn primary', onclick: act(() => tw('login')) }, 'Войти через Twitch'));
+    return;
+  }
+  if (twMode === 'device') {
+    const d = st.device;
+    box.replaceChildren(
+      h('p', null, '1. Откройте страницу активации (на любом устройстве):'),
+      h('a', { class: 'btn primary', href: d.verificationUri, target: '_blank', rel: 'noopener' }, 'twitch.tv/activate'),
+      h('p', null, '2. Подтвердите вход. Если Twitch спросит код:'),
+      h('div', { class: 'device-code' }, d.userCode),
+      h('p', { class: 'muted' }, 'Панель подключится автоматически после подтверждения.'),
+      h('button', { class: 'btn', onclick: act(() => tw('cancelLogin')) }, 'Отмена'));
+    return;
+  }
+
+  // Основной режим
+  const title = h('input', { maxlength: 140, placeholder: 'Название стрима',
+    oninput: () => { twRefs.dirty = true; counter.textContent = `${title.value.length}/140`; } });
+  const counter = h('span', { class: 'counter' });
+  const cat = h('input', { placeholder: 'Начните вводить игру или категорию', autocomplete: 'off' });
+  const suggest = h('div', { class: 'suggest', hidden: true });
+  let searchTimer = null;
+  cat.addEventListener('input', () => {
+    twRefs.dirty = true;
+    twRefs.gameId = null;
+    clearTimeout(searchTimer);
+    const q = cat.value.trim();
+    if (!q) { suggest.hidden = true; return; }
+    searchTimer = setTimeout(async () => {
+      try {
+        const list = await tw('searchCategories', { query: q });
+        suggest.replaceChildren(...list.map((g) => h('button', {
+          type: 'button',
+          onclick: () => { cat.value = g.name; twRefs.gameId = g.id; suggest.hidden = true; },
+        }, h('img', { src: g.art.replace('52x72', '56x76'), alt: '', loading: 'lazy' }), g.name)));
+        suggest.hidden = !list.length;
+      } catch (e) { toastErr(e); }
+    }, 300);
+  });
+  cat.addEventListener('blur', () => setTimeout(() => { suggest.hidden = true; }, 200));
+
+  const save = h('button', {
+    class: 'btn primary',
+    onclick: act(async () => {
+      const params = { title: title.value };
+      if (twRefs.gameId) params.gameId = twRefs.gameId;
+      else if (cat.value.trim() && cat.value.trim() !== S.twitch.channel?.gameName) {
+        throw new Error('Выберите категорию из списка');
+      }
+      await tw('updateChannel', params);
+      twRefs.dirty = false;
+      twRefs.gameId = null;
+      updateTwitchMain(true);
+      toast('Информация о стриме обновлена', 'ok');
+    }),
+  }, 'Сохранить');
+  const reset = h('button', { class: 'btn', onclick: () => { twRefs.dirty = false; updateTwitchMain(true); } }, 'Сбросить');
+
+  const info = h('small');
+  const es = h('small');
+  const marker = h('button', {
+    class: 'btn',
+    onclick: act(async () => {
+      if (!S.twitch.stream?.live) throw new Error('Маркер можно поставить только во время эфира');
+      await tw('marker', { description: 'Stream Panel' });
+      toast('Маркер поставлен', 'ok');
+    }),
+  }, 'Маркер');
+  const ads = [30, 60, 90, 180].map((len) => confirmButton(
+    h('button', { class: 'btn' }, `Реклама ${len < 60 ? `${len} с` : `${len / 60} мин`}`),
+    'Запустить?',
+    async () => {
+      const r = await tw('ad', { length: len });
+      toast(r?.message || `Реклама запущена на ${r?.length ?? len} с`, 'ok');
+    }));
+
+  box.replaceChildren(
+    h('div', { class: 'tw-user' },
+      h('img', { src: st.user.avatar, alt: '' }),
+      h('div', { class: 'who' }, h('b', null, st.user.displayName), info, es),
+      h('button', { class: 'btn small', onclick: act(() => tw('logout')) }, 'Выйти')),
+    err || '',
+    st.needReauth ? h('p', { class: 'error' }, 'Панели нужны новые разрешения (опросы, прогнозы). Нажмите «Выйти» и войдите снова.') : '',
+    h('label', { class: 'field' }, h('span', null, 'Название'), counter, title),
+    h('div', { class: 'field' }, h('span', null, 'Категория'), cat, suggest),
+    h('div', { class: 'tw-actions' }, save, reset),
+    h('h3', null, 'Во время эфира'),
+    h('div', { class: 'tw-actions' }, marker, ...ads));
+
+  Object.assign(twRefs, { title, counter, cat, info, es, dirty: false, gameId: null });
+  updateTwitchMain(true);
+}
+
+let uptimeTimer = null;
+function updateTwitchMain(forceFields = false) {
+  const st = S.twitch;
+  if (!twRefs.info) return;
+  const ch = st.channel || {};
+  const esText = { connected: 'чат и события подключены', connecting: 'подключение к событиям…', disconnected: 'события: переподключение…', off: 'события выключены' };
+  twRefs.es.textContent = esText[st.eventsub] || st.eventsub;
+  const updateInfo = () => {
+    twRefs.info.textContent = st.stream?.live
+      ? `В эфире ${fmtTime(Date.now() - new Date(st.stream.startedAt))} · ${st.stream.viewers} зрителей`
+      : 'Не в эфире';
+  };
+  updateInfo();
+  clearInterval(uptimeTimer);
+  if (st.stream?.live) uptimeTimer = setInterval(updateInfo, 1000);
+  const editing = document.activeElement === twRefs.title || document.activeElement === twRefs.cat;
+  if (forceFields || (!twRefs.dirty && !editing)) {
+    twRefs.title.value = ch.title || '';
+    twRefs.cat.value = ch.gameName || '';
+    twRefs.counter.textContent = `${twRefs.title.value.length}/140`;
+  }
+}
+
+// ---------- Чат ----------
+
+function chatLine(m) {
+  const parts = (m.fragments || []).map((f) => {
+    if (f.type === 'emote' && f.emote?.id) {
+      return h('img', { class: 'emote', alt: f.text, title: f.text,
+        src: `https://static-cdn.jtvnw.net/emoticons/v2/${f.emote.id}/default/dark/2.0` });
+    }
+    if (f.type === 'mention') return h('span', { class: 'mention' }, f.text);
+    return f.text;
+  });
+  return h('div', { class: 'msg' },
+    h('time', null, clock(m.at)),
+    h('span', { class: 'u', style: `color:${m.color || '#a970ff'}` }, m.user), ': ', ...parts);
+}
+
+function eventLine(e) {
+  return h('div', { class: `ev ${e.kind}` }, h('time', null, clock(e.at)), e.text);
+}
+
+function scrollChat(force) {
+  const c = $('#chat');
+  if (force || c.scrollHeight - c.scrollTop - c.clientHeight < 80) c.scrollTop = c.scrollHeight;
+}
+
+function addChat(m) {
+  const c = $('#chat');
+  const atBottom = c.scrollHeight - c.scrollTop - c.clientHeight < 80;
+  c.append(chatLine(m));
+  while (c.children.length > 200) c.firstChild.remove();
+  if (atBottom) c.scrollTop = c.scrollHeight;
+  if (document.body.dataset.tab !== 'chat' && innerWidth < 900) $('#chat-badge').hidden = false;
+}
+
+$('#chat-form').addEventListener('submit', act(async (e) => {
+  e.preventDefault();
+  const input = $('#chat-input');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  try { await tw('chat', { message: text }); } catch (err) { input.value = text; throw err; }
+}));
+
+// ---------- Настройки ----------
+
+function openSettings() {
+  const f = $('#settings-form');
+  const s = S.settings;
+  f.obsUrl.value = s.obsUrl || '';
+  f.obsPassword.value = '';
+  f.obsPassword.placeholder = s.obsPasswordSet ? 'сохранён (оставьте пустым)' : 'не задан';
+  f.twitchClientId.value = s.twitchClientId || '';
+  f.panelPassword.value = '';
+  f.panelPassword.placeholder = s.panelPasswordSet ? 'задан (оставьте пустым)' : 'не задан';
+  f.clearPanelPassword.checked = false;
+  f.clearPanelPassword.parentElement.hidden = !s.panelPasswordSet;
+  const url = s.lanUrls?.[0];
+  $('#lan').replaceChildren(...(url ? [
+    h('img', { src: `/qr.svg?u=${encodeURIComponent(url)}`, alt: 'QR-код' }),
+    h('div', null, 'Откройте на телефоне (та же Wi-Fi сеть):', h('br'), h('code', null, url),
+      s.lanUrls.length > 1 ? h('div', null, 'Другие адреса: ', s.lanUrls.slice(1).join(', ')) : ''),
+  ] : [h('div', null, 'Не найден адрес в локальной сети')]));
+  $('#dlg-settings').returnValue = '';
+  $('#dlg-settings').showModal();
+}
+$('#btn-settings').addEventListener('click', openSettings);
+
+$('#dlg-settings').addEventListener('close', act(async () => {
+  if ($('#dlg-settings').returnValue !== 'save') return;
+  const f = $('#settings-form');
+  const settings = {
+    obsUrl: f.obsUrl.value,
+    obsPassword: f.obsPassword.value,
+    twitchClientId: f.twitchClientId.value,
+    panelPassword: f.panelPassword.value,
+    clearPanelPassword: f.clearPanelPassword.checked,
+  };
+  await rpc({ type: 'settings', settings });
+  if (settings.panelPassword) localStorage.setItem('panelPassword', settings.panelPassword);
+  if (settings.clearPanelPassword) localStorage.removeItem('panelPassword');
+  toast('Настройки сохранены', 'ok');
+}));
+
+// ---------- Вкладки (телефон) ----------
+
+function setTab(tab) {
+  document.body.dataset.tab = tab;
+  localStorage.setItem('tab', tab);
+  if (tab === 'chat') { $('#chat-badge').hidden = true; scrollChat(true); }
+}
+for (const b of document.querySelectorAll('.tabbar button')) b.addEventListener('click', () => setTab(b.dataset.tab));
+setTab(localStorage.getItem('tab') || 'live');
+
+// ---------- Текстовые источники ----------
+
+const isTextKind = (kind) => kind.startsWith('text_');
+const isText = (name) => S.allInputs.some((i) => i.name === name && isTextKind(i.kind));
+const textEls = new Map();
+
+function renderTexts() {
+  const box = $('#texts');
+  textEls.clear();
+  const list = S.obs.connected ? S.allInputs.filter((i) => isTextKind(i.kind)) : [];
+  if (!list.length) {
+    box.replaceChildren(h('div', { class: 'empty' }, S.obs.connected
+      ? 'Нет текстовых источников. Добавьте в OBS источник «Текст (GDI+)» или «Текст (FreeType 2)».'
+      : 'OBS не подключён'));
+    return;
+  }
+  box.replaceChildren(...list.map((inp) => {
+    const ta = h('textarea', { rows: 2, 'aria-label': inp.name, placeholder: 'Пусто' });
+    const save = h('button', { class: 'btn small primary', type: 'button', disabled: true }, 'Сохранить');
+    const revert = h('button', { class: 'btn small', type: 'button', disabled: true }, 'Отменить');
+    const ref = { ta, value: '', dirty: false };
+    ref.setDirty = (v) => { ref.dirty = v; save.disabled = !v; revert.disabled = !v; };
+    ta.addEventListener('input', () => ref.setDirty(ta.value !== ref.value));
+    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) save.click(); });
+    save.addEventListener('click', act(async () => {
+      await obs('SetInputSettings', { inputName: inp.name, inputSettings: { text: ta.value } });
+      ref.value = ta.value;
+      ref.setDirty(false);
+      toast('Текст обновлён', 'ok');
+    }));
+    revert.addEventListener('click', () => { ta.value = ref.value; ref.setDirty(false); });
+    textEls.set(inp.name, ref);
+    obs('GetInputSettings', { inputName: inp.name }).then((r) => updateText(inp.name, r.inputSettings.text ?? '')).catch(() => {});
+    return h('div', { class: 'text-src' }, h('div', { class: 'name' }, inp.name), ta, h('div', { class: 'row-actions' }, revert, save));
+  }));
+}
+
+function updateText(name, text) {
+  const r = textEls.get(name);
+  if (!r) return;
+  r.value = text;
+  if (!r.dirty && document.activeElement !== r.ta) r.ta.value = text;
+  else if (r.ta.value === text) r.setDirty(false);
+}
+
+// ---------- Фильтры ----------
+
+let filtersSource = null;
+const openFilterSettings = new Set();
+
+async function openFilters(source) {
+  filtersSource = source;
+  openFilterSettings.clear();
+  $('#filters-title').textContent = `Фильтры: ${source}`;
+  $('#filters-list').replaceChildren(h('div', { class: 'empty' }, 'Загрузка…'));
+  $('#dlg-filters').showModal();
+  await loadFilters().catch(toastErr);
+}
+$('#scene-filters').addEventListener('click', () => S.itemsScene && openFilters(S.itemsScene));
+
+async function loadFilters() {
+  const source = filtersSource;
+  const { filters } = await obs('GetSourceFilterList', { sourceName: source });
+  if (source !== filtersSource) return;
+  const box = $('#filters-list');
+  if (!filters.length) {
+    box.replaceChildren(h('div', { class: 'empty' }, 'У источника нет фильтров. Добавьте их в OBS: правый клик по источнику → Фильтры.'));
+    return;
+  }
+  box.replaceChildren(...filters.map((f) => {
+    const id = `flt-${f.filterIndex}`;
+    const settingsBox = h('div', { class: 'filter-settings', hidden: !openFilterSettings.has(f.filterName) });
+    if (!settingsBox.hidden) renderFilterSettings(source, f, settingsBox).catch(toastErr);
+    const toggleSettings = h('button', {
+      class: 'btn small', type: 'button',
+      onclick: async () => {
+        if (settingsBox.hidden) {
+          openFilterSettings.add(f.filterName);
+          settingsBox.hidden = false;
+          settingsBox.replaceChildren(h('div', { class: 'empty' }, 'Загрузка…'));
+          await renderFilterSettings(source, f, settingsBox).catch(toastErr);
+        } else {
+          openFilterSettings.delete(f.filterName);
+          settingsBox.hidden = true;
+        }
+      },
+    }, 'Параметры');
+    return h('div', { class: `row filter ${f.filterEnabled ? '' : 'off'}` },
+      h('label', { class: 'name', for: id }, f.filterName, ' ', h('span', { class: 'kind' }, f.filterKind)),
+      toggleSettings,
+      h('label', { class: 'switch-label' },
+        h('input', {
+          type: 'checkbox', id, checked: f.filterEnabled,
+          onchange: act(async (e) => {
+            try {
+              await obs('SetSourceFilterEnabled', { sourceName: source, filterName: f.filterName, filterEnabled: e.target.checked });
+            } catch (err) { e.target.checked = f.filterEnabled; throw err; }
+          }),
+        }),
+        h('span', { class: 'switch' })),
+      settingsBox);
+  }));
+}
+
+// Универсальный редактор: показывает простые параметры фильтра (числа, флажки, строки).
+async function renderFilterSettings(source, f, box) {
+  const [cur, def] = await Promise.all([
+    obs('GetSourceFilter', { sourceName: source, filterName: f.filterName }),
+    obs('GetSourceFilterDefaultSettings', { filterKind: f.filterKind }).catch(() => ({ defaultFilterSettings: {} })),
+  ]);
+  const settings = { ...def.defaultFilterSettings, ...cur.filterSettings };
+  const fields = Object.entries(settings).filter(([, v]) => ['number', 'boolean', 'string'].includes(typeof v));
+  if (!fields.length) { box.replaceChildren(h('div', { class: 'empty' }, 'Нет параметров, которые можно изменить отсюда')); return; }
+  const set = (key, value) => obs('SetSourceFilterSettings', {
+    sourceName: source, filterName: f.filterName, filterSettings: { [key]: value }, overlay: true,
+  }).catch(toastErr);
+  box.replaceChildren(...fields.map(([k, v]) => {
+    if (typeof v === 'boolean') {
+      return h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: v, onchange: (e) => set(k, e.target.checked) }), k);
+    }
+    if (typeof v === 'number') {
+      return h('label', null, k, h('input', {
+        type: 'number', step: 'any', value: v,
+        onchange: (e) => { const n = Number(e.target.value); if (e.target.value !== '' && Number.isFinite(n)) set(k, n); },
+      }));
+    }
+    return h('label', null, k, h('input', { value: v, onchange: (e) => set(k, e.target.value) }));
+  }));
+}
+
+// ---------- Кнопки-макросы ----------
+
+const ACTIONS = {
+  scene: { group: 'OBS', label: 'Сменить сцену', fields: [['scene', 'Сцена', 'scenes']] },
+  source: { group: 'OBS', label: 'Показать / скрыть источник', fields: [['scene', 'Сцена', 'scenes'], ['source', 'Источник', 'sceneSources'], ['mode', 'Действие', { toggle: 'Переключить', show: 'Показать', hide: 'Скрыть' }]] },
+  mute: { group: 'OBS', label: 'Звук: выключить / включить', fields: [['input', 'Источник звука', 'audio'], ['mode', 'Действие', { toggle: 'Переключить', mute: 'Выключить', unmute: 'Включить' }]] },
+  volume: { group: 'OBS', label: 'Звук: громкость', fields: [['input', 'Источник звука', 'audio'], ['db', 'Громкость, дБ (0 — максимум)', 'number']], defaults: { db: -10 } },
+  filter: { group: 'OBS', label: 'Фильтр: включить / выключить', fields: [['source', 'Источник или сцена', 'sources'], ['filter', 'Фильтр', 'filters'], ['mode', 'Действие', { toggle: 'Переключить', on: 'Включить', off: 'Выключить' }]] },
+  text: { group: 'OBS', label: 'Текст: задать', fields: [['input', 'Текстовый источник', 'texts'], ['text', 'Текст', 'text']] },
+  counter: { group: 'OBS', label: 'Текст: счётчик (+1, −1, сброс)', fields: [['input', 'Текстовый источник', 'texts'], ['step', 'Шаг (0 — сброс)', 'number']], defaults: { step: 1 } },
+  media: { group: 'OBS', label: 'Медиа: видео / звук', fields: [['input', 'Медиа-источник', 'media'], ['action', 'Действие', { RESTART: 'С начала', PLAY: 'Играть', PAUSE: 'Пауза', STOP: 'Стоп' }]] },
+  stream: { group: 'OBS', label: 'Эфир', fields: [['mode', 'Действие', { start: 'Начать', stop: 'Остановить', toggle: 'Переключить' }]] },
+  record: { group: 'OBS', label: 'Запись', fields: [['mode', 'Действие', { start: 'Начать', stop: 'Остановить', toggle: 'Переключить', pause: 'Пауза / продолжить' }]] },
+  replay: { group: 'OBS', label: 'Буфер повтора', fields: [['mode', 'Действие', { save: 'Сохранить повтор', toggle: 'Включить / выключить' }]] },
+  vcam: { group: 'OBS', label: 'Виртуальная камера вкл/выкл', fields: [] },
+  preview: { group: 'OBS', label: 'Studio Mode: сцена в превью', fields: [['scene', 'Сцена', 'scenes']] },
+  transition: { group: 'OBS', label: 'Studio Mode: переход в эфир', fields: [] },
+  hotkey: { group: 'OBS', label: 'Горячая клавиша OBS', fields: [['hotkey', 'Название', 'hotkeys']] },
+  chat: { group: 'Twitch', label: 'Сообщение в чат', fields: [['text', 'Сообщение', 'text']] },
+  title: { group: 'Twitch', label: 'Сменить название стрима', fields: [['text', 'Название', 'text']] },
+  marker: { group: 'Twitch', label: 'Поставить маркер', fields: [['text', 'Описание', 'text']] },
+  ad: { group: 'Twitch', label: 'Запустить рекламу', fields: [['length', 'Длительность', { 30: '30 с', 60: '1 мин', 90: '1,5 мин', 120: '2 мин', 180: '3 мин' }]] },
+  delay: { group: 'Прочее', label: 'Пауза', fields: [['ms', 'Миллисекунды', 'number']], defaults: { ms: 1000 } },
+};
+
+$('#macro-add-type').replaceChildren(...['OBS', 'Twitch', 'Прочее'].map((g) => h('optgroup', { label: g },
+  Object.entries(ACTIONS).filter(([, a]) => a.group === g).map(([type, a]) => h('option', { value: type }, a.label)))));
+
+function fillDl(id, names) {
+  $(`#${id}`).replaceChildren(...[...new Set(names)].map((n) => h('option', { value: n })));
+}
+function fillDatalists() {
+  fillDl('dl-scenes', S.scenes);
+  fillDl('dl-sources', [...S.allInputs.map((i) => i.name), ...S.scenes]);
+  fillDl('dl-audio', S.inputs.map((i) => i.name));
+  fillDl('dl-texts', S.allInputs.filter((i) => isTextKind(i.kind)).map((i) => i.name));
+  fillDl('dl-media', S.allInputs.filter((i) => MEDIA_KINDS.includes(i.kind)).map((i) => i.name));
+}
+
+let deckEditing = false;
+const keyEls = new Map();
+
+function renderDeck() {
+  const box = $('#deck');
+  keyEls.clear();
+  box.classList.toggle('editing', deckEditing);
+  $('#deck-edit').textContent = deckEditing ? 'Готово' : 'Изменить';
+  const keys = S.macros.map((m, i) => {
+    const k = h('button', { class: 'key', style: `--kc:${m.color}`, title: m.name },
+      h('span', { class: 'ki' }, m.icon || '▶'), h('span', { class: 'kn' }, m.name || 'Без названия'));
+    let armTimer = null;
+    k.addEventListener('click', () => {
+      if (deckEditing) { openMacroEditor(i); return; }
+      vibrate();
+      if (m.confirm && !k.classList.contains('armed')) {
+        k.classList.add('armed');
+        armTimer = setTimeout(() => k.classList.remove('armed'), 3000);
+        return;
+      }
+      clearTimeout(armTimer);
+      k.classList.remove('armed');
+      rpc({ type: 'macroRun', macroId: m.id }).catch(toastErr);
+    });
+    keyEls.set(m.id, k);
+    return k;
+  });
+  if (deckEditing) {
+    keys.push(h('button', { class: 'key add', onclick: () => openMacroEditor(-1) },
+      h('span', { class: 'ki' }, '+'), h('span', { class: 'kn' }, 'Новая кнопка')));
+  } else if (!S.macros.length) {
+    keys.push(h('div', { class: 'empty deck-hint' },
+      'Здесь будут ваши кнопки. Нажмите «Изменить», чтобы создать первую: например, сменить сцену, выключить микрофон и написать в чат одним нажатием.'));
+  }
+  box.replaceChildren(...keys);
+}
+$('#deck-edit').addEventListener('click', () => { deckEditing = !deckEditing; renderDeck(); });
+
+function onMacroRun({ id, state }) {
+  const k = keyEls.get(id);
+  if (!k) return;
+  k.classList.remove('running', 'done', 'error');
+  k.classList.add(state);
+  if (state !== 'running') setTimeout(() => k.classList.remove(state), 1500);
+}
+
+let editIndex = -1;
+let editActions = [];
+
+function openMacroEditor(i) {
+  editIndex = i;
+  const m = i >= 0 ? S.macros[i] : { name: '', icon: '', color: '#2a2a30', confirm: false, actions: [] };
+  editActions = JSON.parse(JSON.stringify(m.actions));
+  const f = $('#macro-form');
+  f.mname.value = m.name;
+  f.icon.value = m.icon;
+  f.color.value = m.color;
+  f.confirm.checked = m.confirm;
+  $('#macro-delete').hidden = i < 0;
+  $('#macro-left').hidden = i < 0;
+  $('#macro-right').hidden = i < 0;
+  fillDatalists();
+  if (S.obs.connected) obs('GetHotkeyList').then((r) => fillDl('dl-hotkeys', r.hotkeys)).catch(() => {});
+  renderMacroActions();
+  $('#dlg-macro').returnValue = '';
+  $('#dlg-macro').showModal();
+}
+
+function dynamicList(label, a, key, load) {
+  const id = `dl-x-${Math.random().toString(36).slice(2)}`;
+  const dl = h('datalist', { id });
+  const input = h('input', {
+    list: id, value: a[key] ?? '',
+    oninput: (e) => { a[key] = e.target.value; },
+    onfocus: () => load().then((names) => dl.replaceChildren(...names.map((n) => h('option', { value: n })))).catch(() => {}),
+  });
+  return h('label', null, label, input, dl);
+}
+
+function fieldInput(a, key, label, src) {
+  if (src && typeof src === 'object') {
+    if (!(key in a)) a[key] = Object.keys(src)[0];
+    return h('label', null, label, h('select', { onchange: (e) => { a[key] = e.target.value; } },
+      Object.entries(src).map(([v, t]) => h('option', { value: v, selected: String(a[key]) === v }, t))));
+  }
+  if (src === 'number') {
+    return h('label', null, label, h('input', {
+      type: 'number', step: 'any', value: a[key] ?? '',
+      oninput: (e) => { a[key] = e.target.value === '' ? 0 : Number(e.target.value); },
+    }));
+  }
+  if (src === 'text') {
+    return h('label', null, label, h('input', { value: a[key] ?? '', maxlength: 500, oninput: (e) => { a[key] = e.target.value; } }));
+  }
+  if (src === 'filters') {
+    return dynamicList(label, a, key, async () => (a.source ? (await obs('GetSourceFilterList', { sourceName: a.source })).filters.map((f) => f.filterName) : []));
+  }
+  if (src === 'sceneSources') {
+    return dynamicList(label, a, key, async () => (a.scene ? (await obs('GetSceneItemList', { sceneName: a.scene })).sceneItems.map((it) => it.sourceName) : []));
+  }
+  return h('label', null, label, h('input', { list: `dl-${src}`, value: a[key] ?? '', oninput: (e) => { a[key] = e.target.value; } }));
+}
+
+function renderMacroActions() {
+  const box = $('#macro-actions');
+  if (!editActions.length) {
+    box.replaceChildren(h('div', { class: 'empty' }, 'Добавьте действия ниже: они выполнятся по порядку.'));
+    return;
+  }
+  box.replaceChildren(...editActions.map((a, idx) => {
+    const def = ACTIONS[a.type] || { label: a.type, fields: [] };
+    const move = (d) => {
+      const j = idx + d;
+      if (j < 0 || j >= editActions.length) return;
+      [editActions[idx], editActions[j]] = [editActions[j], editActions[idx]];
+      renderMacroActions();
+    };
+    const fields = def.fields.map(([key, label, src]) => fieldInput(a, key, label, src));
+    return h('div', { class: 'act' },
+      h('div', { class: 'act-head' },
+        h('span', { class: 'n' }, `${idx + 1}.`), h('span', { class: 't' }, def.label),
+        h('button', { type: 'button', title: 'Выше', onclick: () => move(-1) }, '↑'),
+        h('button', { type: 'button', title: 'Ниже', onclick: () => move(1) }, '↓'),
+        h('button', { type: 'button', title: 'Удалить действие', onclick: () => { editActions.splice(idx, 1); renderMacroActions(); } }, '×')),
+      fields.length ? h('div', { class: 'act-fields' }, fields) : null);
+  }));
+}
+
+$('#macro-add').addEventListener('click', () => {
+  const type = $('#macro-add-type').value;
+  editActions.push({ type, ...(ACTIONS[type].defaults || {}) });
+  renderMacroActions();
+  $('#macro-actions').lastElementChild?.scrollIntoView({ block: 'nearest' });
+});
+
+const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
+
+async function saveMacros(list) {
+  S.macros = list;
+  renderDeck();
+  await rpc({ type: 'macrosSave', macros: list });
+}
+
+$('#dlg-macro').addEventListener('close', act(async () => {
+  if ($('#dlg-macro').returnValue !== 'save') return;
+  const f = $('#macro-form');
+  const m = {
+    id: editIndex >= 0 ? S.macros[editIndex].id : newId(),
+    name: f.mname.value.trim(),
+    icon: f.icon.value.trim(),
+    color: f.color.value,
+    confirm: f.confirm.checked,
+    actions: editActions,
+  };
+  const list = [...S.macros];
+  if (editIndex >= 0) list[editIndex] = m; else list.push(m);
+  await saveMacros(list);
+  toast('Кнопка сохранена', 'ok');
+}));
+
+$('#macro-delete').addEventListener('click', act(async () => {
+  if (!confirm('Удалить эту кнопку?')) return;
+  const list = S.macros.filter((_, i) => i !== editIndex);
+  $('#dlg-macro').close();
+  await saveMacros(list);
+}));
+
+async function moveMacro(d) {
+  const j = editIndex + d;
+  if (editIndex < 0 || j < 0 || j >= S.macros.length) return;
+  const list = [...S.macros];
+  [list[editIndex], list[j]] = [list[j], list[editIndex]];
+  editIndex = j;
+  await saveMacros(list);
+}
+$('#macro-left').addEventListener('click', act(() => moveMacro(-1)));
+$('#macro-right').addEventListener('click', act(() => moveMacro(1)));
+
+// ---------- Опросы и прогнозы ----------
+
+let pollView = null;
+let predView = null;
+
+function choiceEditor(min, max, maxlength, word) {
+  const box = h('div', { class: 'choices' });
+  const add = h('button', { type: 'button', class: 'btn small' }, `+ ${word}`);
+  const sync = () => {
+    add.disabled = box.children.length >= max;
+    [...box.querySelectorAll('input')].forEach((inp, i) => { inp.placeholder = `${word[0].toUpperCase()}${word.slice(1)} ${i + 1}`; });
+  };
+  const row = () => {
+    const del = h('button', { type: 'button', class: 'btn small', title: 'Убрать' }, '×');
+    const r = h('div', { class: 'choice-row' }, h('input', { maxlength }), del);
+    del.addEventListener('click', () => { if (box.children.length > min) { r.remove(); sync(); } });
+    return r;
+  };
+  add.addEventListener('click', () => { if (box.children.length < max) { box.append(row()); sync(); } });
+  for (let i = 0; i < min; i++) box.append(row());
+  sync();
+  return { box, add, values: () => [...box.querySelectorAll('input')].map((i) => i.value) };
+}
+
+const selectOf = (opts, def) => h('select', null, opts.map(([v, t]) => h('option', { value: v, selected: v === def }, t)));
+const DURATIONS = [[30, '30 с'], [60, '1 мин'], [120, '2 мин'], [180, '3 мин'], [300, '5 мин'], [600, '10 мин'], [900, '15 мин'], [1800, '30 мин']];
+
+function renderInteractive() {
+  const st = S.twitch;
+  let note = $('#ia-note');
+  if (!note) { note = h('p', { id: 'ia-note', class: 'muted' }); $('#interactive-card h2').after(note); }
+  note.hidden = !(st.loggedIn && st.interactiveError);
+  note.textContent = st.interactiveError
+    ? `Twitch ответил: «${st.interactiveError}». Опросы и прогнозы доступны только компаньонам и партнёрам Twitch.` : '';
+
+  if (!st.loggedIn) {
+    pollView = predView = null;
+    $('#poll').replaceChildren(h('div', { class: 'empty' }, 'Войдите в Twitch, чтобы запускать опросы и прогнозы.'));
+    $('#prediction').replaceChildren();
+    return;
+  }
+  if (st.poll) { pollView = 'live'; renderPollLive(st.poll); }
+  else if (pollView !== 'form') { pollView = 'form'; renderPollForm(); }
+  if (st.prediction) { predView = 'live'; renderPredictionLive(st.prediction); }
+  else if (predView !== 'form') { predView = 'form'; renderPredictionForm(); }
+}
+
+function renderPollForm() {
+  const title = h('input', { maxlength: 60, placeholder: 'Например: Во что играем дальше?' });
+  const ch = choiceEditor(2, 5, 25, 'вариант');
+  const dur = selectOf(DURATIONS.slice(1), 120);
+  const pts = h('input', { type: 'number', min: 0, max: 1000000, value: 0 });
+  $('#poll').replaceChildren(h('div', { class: 'interactive' },
+    h('h3', null, '📊 Опрос'),
+    h('label', { class: 'field' }, h('span', null, 'Вопрос'), title),
+    h('div', { class: 'field' }, h('span', null, 'Варианты (2–5)'), ch.box), h('div', null, ch.add),
+    h('div', { class: 'inline' },
+      h('label', { class: 'field' }, h('span', null, 'Длительность'), dur),
+      h('label', { class: 'field' }, h('span', null, 'Доп. голос за баллы (0 — нет)'), pts)),
+    h('button', {
+      class: 'btn primary',
+      onclick: act(async () => {
+        await tw('createPoll', { title: title.value, choices: ch.values(), duration: Number(dur.value), pointsPerVote: Number(pts.value) });
+        toast('Опрос запущен', 'ok');
+      }),
+    }, 'Запустить опрос')));
+}
+
+const POLL_STATUS = { COMPLETED: 'Завершён', TERMINATED: 'Завершён досрочно', ARCHIVED: 'Скрыт', MODERATED: 'Удалён модерацией', INVALID: 'Ошибка' };
+
+function renderPollLive(p) {
+  const total = p.choices.reduce((a, c) => a + c.votes, 0);
+  const max = Math.max(0, ...p.choices.map((c) => c.votes));
+  const active = p.status === 'ACTIVE';
+  $('#poll').replaceChildren(h('div', { class: 'interactive' },
+    h('div', { class: 'ia-title' },
+      h('b', null, '📊 ', p.title),
+      h('small', active && p.endsAt ? { 'data-ends': p.endsAt } : null, active ? '' : POLL_STATUS[p.status] || p.status)),
+    ...p.choices.map((c) => {
+      const pct = total ? (c.votes / total) * 100 : 0;
+      return h('div', { class: `opt ${!active && max > 0 && c.votes === max ? 'win' : ''}` },
+        h('div', { class: 'fill', style: `width:${pct}%` }), h('span', null, c.title), h('small', null, `${c.votes} · ${Math.round(pct)}%`));
+    }),
+    h('small', { class: 'muted' }, `Всего голосов: ${total}`),
+    h('div', { class: 'tw-actions' },
+      active && confirmButton(h('button', { class: 'btn' }, 'Завершить'), 'Точно завершить?', () => tw('endPoll', { status: 'TERMINATED' })),
+      active && confirmButton(h('button', { class: 'btn' }, 'Завершить и скрыть'), 'Точно?', () => tw('endPoll', { status: 'ARCHIVED' })),
+      !active && h('button', { class: 'btn primary', onclick: act(() => tw('dismissPoll')) }, 'Новый опрос'))));
+}
+
+function renderPredictionForm() {
+  const title = h('input', { maxlength: 45, placeholder: 'Например: Пройду босса с первой попытки?' });
+  const ch = choiceEditor(2, 10, 25, 'исход');
+  const win = selectOf(DURATIONS, 120);
+  $('#prediction').replaceChildren(h('div', { class: 'interactive' },
+    h('h3', null, '🔮 Прогноз (ставки баллами канала)'),
+    h('label', { class: 'field' }, h('span', null, 'Вопрос'), title),
+    h('div', { class: 'field' }, h('span', null, 'Исходы (2–10)'), ch.box), h('div', null, ch.add),
+    h('label', { class: 'field' }, h('span', null, 'Время на ставки'), win),
+    h('button', {
+      class: 'btn primary',
+      onclick: act(async () => {
+        await tw('createPrediction', { title: title.value, outcomes: ch.values(), window: Number(win.value) });
+        toast('Прогноз запущен', 'ok');
+      }),
+    }, 'Запустить прогноз')));
+}
+
+function renderPredictionLive(p) {
+  const totalPts = p.outcomes.reduce((a, o) => a + o.points, 0);
+  const open = p.status === 'ACTIVE' || p.status === 'LOCKED';
+  const statusText = { ACTIVE: '', LOCKED: 'Ставки закрыты — выберите победителя', RESOLVED: 'Итог подведён', CANCELED: 'Отменён, баллы возвращены' }[p.status] ?? p.status;
+  $('#prediction').replaceChildren(h('div', { class: 'interactive' },
+    h('div', { class: 'ia-title' },
+      h('b', null, '🔮 ', p.title),
+      h('small', p.status === 'ACTIVE' && p.locksAt ? { 'data-ends': p.locksAt, 'data-prefix': 'Ставки ещё ' } : null, statusText)),
+    ...p.outcomes.map((o, i) => {
+      const pct = totalPts ? (o.points / totalPts) * 100 : 0;
+      const color = o.color === 'PINK' || (!o.color && i === 1) ? 'pink' : i === 0 || o.color === 'BLUE' ? 'blue' : '';
+      return h('div', { class: `opt ${color} ${p.winningOutcomeId === o.id ? 'win' : ''}` },
+        h('div', { class: 'fill', style: `width:${pct}%` }),
+        h('span', null, o.title),
+        h('small', null, `${o.users} чел · ${o.points.toLocaleString('ru-RU')} б.`),
+        open && confirmButton(h('button', { class: 'btn small' }, 'Победил'), 'Точно?',
+          () => tw('endPrediction', { status: 'RESOLVED', winningOutcomeId: o.id })));
+    }),
+    h('div', { class: 'tw-actions' },
+      p.status === 'ACTIVE' && h('button', { class: 'btn', onclick: act(() => tw('endPrediction', { status: 'LOCKED' })) }, 'Закрыть ставки'),
+      open && confirmButton(h('button', { class: 'btn' }, 'Отменить и вернуть баллы'), 'Точно отменить?', () => tw('endPrediction', { status: 'CANCELED' })),
+      !open && h('button', { class: 'btn primary', onclick: act(() => tw('dismissPrediction')) }, 'Новый прогноз'))));
+}
+
+// Обратный отсчёт для опросов и прогнозов
+setInterval(() => {
+  for (const el of document.querySelectorAll('[data-ends]')) {
+    const left = Math.max(0, Number(el.dataset.ends) - Date.now());
+    el.textContent = `${el.dataset.prefix || 'Осталось '}${fmtTime(left).replace(/^00:/, '')}`;
+  }
+}, 1000);
+
+// ---------- Алерты ----------
+
+function renderAlerts() {
+  const a = S.alerts;
+  const box = $('#alerts');
+  if (!a || !('duration' in a)) return;
+  if (box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+  const url = `http://localhost:${S.settings.port || 3000}/alerts.html`;
+  const urlInput = h('input', { value: url, readonly: true, 'aria-label': 'Адрес страницы алертов' });
+  const copy = h('button', {
+    class: 'btn small', type: 'button',
+    onclick: async () => {
+      try { await navigator.clipboard.writeText(url); } catch { urlInput.select(); document.execCommand('copy'); }
+      toast('Ссылка скопирована', 'ok');
+    },
+  }, 'Копировать');
+  const save = (patch) => rpc({ type: 'alertsSave', alerts: { ...S.alerts, ...patch } }).catch(toastErr);
+  const num = (key, label, attrs) => h('label', { class: 'field' }, h('span', null, label),
+    h('input', { type: 'number', value: a[key], ...attrs, onchange: (e) => save({ [key]: Number(e.target.value) }) }));
+  const flags = [['follow', 'Фолловы'], ['sub', 'Подписки'], ['gift', 'Подарки'], ['cheer', 'Битсы'], ['raid', 'Рейды']];
+  const tests = [['follow', 'Фоллов'], ['sub', 'Подписка'], ['resub', 'Продление'], ['gift', 'Подарок'], ['cheer', 'Битсы'], ['raid', 'Рейд']];
+  box.replaceChildren(
+    h('p', { class: 'muted' }, 'В OBS добавьте источник «Браузер» с этим адресом, размер 800×400. Фон прозрачный.'),
+    h('div', { class: 'copy-row' }, urlInput, copy),
+    h('div', { class: 'alert-flags' }, flags.map(([k, l]) => h('label', null,
+      h('input', { type: 'checkbox', checked: a[k], onchange: (e) => save({ [k]: e.target.checked }) }), l))),
+    h('div', { class: 'inline' },
+      num('duration', 'Показ, сек', { min: 2, max: 30 }),
+      num('minBits', 'Мин. битсов', { min: 1 }),
+      num('minRaid', 'Мин. зрителей рейда', { min: 1 })),
+    h('label', { class: 'field' }, h('span', null, 'Громкость звука'),
+      h('input', { type: 'range', min: 0, max: 100, value: Math.round(a.volume * 100), onchange: (e) => save({ volume: e.target.value / 100 }) })),
+    h('h3', null, 'Проверить'),
+    h('div', { class: 'tw-actions' }, tests.map(([k, l]) => h('button', {
+      class: 'btn small',
+      onclick: act(async () => {
+        const n = await rpc({ type: 'testAlert', kind: k });
+        if (!n) toast('Страница алертов сейчас не открыта ни в OBS, ни в браузере', 'err');
+      }),
+    }, l))));
+}
+
+// ---------- Старт ----------
+
+renderAllObs();
+connect();

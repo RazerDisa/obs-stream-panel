@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0e0e10">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg">
+  <link rel="apple-touch-icon" href="/icon.svg">
+  <title>Stream Panel</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body data-tab="live">
+  <header class="topbar">
+    <div class="brand"><img src="/icon.svg" alt=""><span>Stream Panel</span></div>
+    <div class="pills">
+      <span id="pill-obs" class="pill" title="OBS"><i></i>OBS</span>
+      <span id="pill-twitch" class="pill" title="Twitch"><i></i>Twitch</span>
+      <span id="pill-live" class="pill live" hidden>В ЭФИРЕ <b id="live-time">00:00:00</b></span>
+      <span id="pill-rec" class="pill rec" hidden>REC <b id="rec-time">00:00:00</b></span>
+      <span id="pill-viewers" class="pill" hidden title="Зрители"><svg viewBox="0 0 24 24"><path d="M12 5C6 5 2 12 2 12s4 7 10 7 10-7 10-7-4-7-10-7zm0 11a4 4 0 110-8 4 4 0 010 8z"/></svg><b id="viewers">0</b></span>
+    </div>
+    <button id="btn-settings" class="icon-btn" aria-label="Настройки" title="Настройки">
+      <svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 000-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 00-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 00-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 000 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 001.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 001.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z" transform="translate(-1 0)"/></svg>
+    </button>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <main>
+    <div class="col">
+      <section class="card" data-sec="live">
+        <h2>Эфир</h2>
+        <div id="outputs" class="outputs"></div>
+        <h3>Статистика</h3>
+        <div id="stats" class="stats"></div>
+      </section>
+
+      <section class="card" data-sec="deck">
+        <div class="card-head">
+          <h2>Кнопки</h2>
+          <button id="deck-edit" class="btn small">Изменить</button>
+        </div>
+        <div id="deck" class="deck"></div>
+      </section>
+
+      <section class="card" data-sec="audio">
+        <h2>Звук</h2>
+        <div id="mixer" class="mixer"></div>
+      </section>
+    </div>
+
+    <div class="col">
+      <section class="card" data-sec="scenes">
+        <div class="card-head">
+          <h2>Сцены</h2>
+          <label class="switch-label"><input type="checkbox" id="studio-toggle"><span class="switch"></span>Studio Mode</label>
+        </div>
+        <div id="scenes" class="scene-grid"></div>
+        <div id="transition-bar" class="transition-bar"></div>
+        <div class="sub-head">
+          <h3 id="sources-title">Источники</h3>
+          <button id="scene-filters" class="btn small" hidden>Фильтры сцены</button>
+        </div>
+        <div id="sources" class="list"></div>
+      </section>
+
+      <section class="card" data-sec="scenes">
+        <h2>Текстовые источники</h2>
+        <div id="texts" class="texts"></div>
+      </section>
+
+      <section class="card" data-sec="twitch">
+        <h2>Twitch</h2>
+        <div id="twitch"></div>
+      </section>
+
+      <section class="card" data-sec="twitch" id="interactive-card">
+        <h2>Опросы и прогнозы</h2>
+        <div id="poll"></div>
+        <div id="prediction"></div>
+      </section>
+
+      <section class="card" data-sec="twitch">
+        <h2>Алерты на экране</h2>
+        <div id="alerts"></div>
+      </section>
+    </div>
+
+    <div class="col col-chat">
+      <section class="card chat-card" data-sec="chat">
+        <h2>Чат и события</h2>
+        <div id="events" class="events"></div>
+        <div id="chat" class="chat"></div>
+        <form id="chat-form" class="chat-form">
+          <input id="chat-input" maxlength="500" placeholder="Написать в чат…" autocomplete="off">
+          <button class="btn primary">Отправить</button>
+        </form>
+      </section>
+    </div>
+  </main>
+
+  <nav class="tabbar">
+    <button data-tab="live"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M6.3 6.3a8 8 0 000 11.4M17.7 6.3a8 8 0 010 11.4M3.5 3.5a12 12 0 000 17M20.5 3.5a12 12 0 010 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Эфир</button>
+    <button data-tab="deck"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="5" height="5" rx="1.2"/><rect x="9.5" y="3" width="5" height="5" rx="1.2"/><rect x="16" y="3" width="5" height="5" rx="1.2"/><rect x="3" y="9.5" width="5" height="5" rx="1.2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1.2"/><rect x="16" y="9.5" width="5" height="5" rx="1.2"/><rect x="3" y="16" width="5" height="5" rx="1.2"/><rect x="9.5" y="16" width="5" height="5" rx="1.2"/><rect x="16" y="16" width="5" height="5" rx="1.2"/></svg>Кнопки</button>
+    <button data-tab="scenes"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>Сцены</button>
+    <button data-tab="audio"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="3" height="10" rx="1"/><rect x="10.5" y="4" width="3" height="16" rx="1"/><rect x="17" y="13" width="3" height="7" rx="1"/></svg>Звук</button>
+    <button data-tab="twitch"><svg viewBox="0 0 24 24"><path d="M4 3l-1 4v13h5v2h3l2-2h4l4-4V3zm15 11.5L16.5 17H12l-2 2v-2H6V5h13z"/><path d="M11 8h2v5h-2zM15.5 8h2v5h-2z"/></svg>Twitch</button>
+    <button data-tab="chat"><svg viewBox="0 0 24 24"><path d="M4 4h16a1 1 0 011 1v11a1 1 0 01-1 1H9l-5 4v-4H4a1 1 0 01-1-1V5a1 1 0 011-1z"/></svg>Чат<i id="chat-badge" class="badge" hidden></i></button>
+  </nav>
+
+  <dialog id="dlg-settings">
+    <form method="dialog" id="settings-form">
+      <h2 tabindex="-1" autofocus>Настройки</h2>
+      <fieldset>
+        <legend>OBS WebSocket</legend>
+        <p class="hint">В OBS: Инструменты → Настройки сервера WebSocket. Включите сервер и скопируйте пароль.</p>
+        <label>Адрес<input name="obsUrl" placeholder="ws://127.0.0.1:4455"></label>
+        <label>Пароль<input name="obsPassword" type="password" autocomplete="off"></label>
+      </fieldset>
+      <fieldset>
+        <legend>Twitch</legend>
+        <p class="hint">Client ID приложения с dev.twitch.tv (тип клиента: Public). Инструкция в README.</p>
+        <label>Client ID<input name="twitchClientId" autocomplete="off"></label>
+      </fieldset>
+      <fieldset>
+        <legend>Доступ к панели</legend>
+        <label>Пароль панели<input name="panelPassword" type="password" autocomplete="new-password"></label>
+        <label class="check"><input type="checkbox" name="clearPanelPassword">Убрать пароль панели</label>
+        <div id="lan" class="lan"></div>
+      </fieldset>
+      <div class="dlg-actions">
+        <button value="cancel" class="btn">Отмена</button>
+        <button value="save" class="btn primary">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-auth">
+    <form method="dialog" id="auth-form">
+      <h2>Вход в панель</h2>
+      <p id="auth-error" class="error" hidden>Неверный пароль</p>
+      <label>Пароль панели<input name="password" type="password" autofocus></label>
+      <div class="dlg-actions"><button class="btn primary">Войти</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-macro" class="wide">
+    <form method="dialog" id="macro-form">
+      <h2 tabindex="-1" autofocus>Кнопка</h2>
+      <div class="macro-top">
+        <label>Значок<input name="icon" maxlength="8" placeholder="🎬"></label>
+        <label class="grow">Название<input name="mname" maxlength="40" placeholder="Например: Начало стрима"></label>
+        <label>Цвет<input name="color" type="color" value="#2a2a30"></label>
+      </div>
+      <label class="check"><input type="checkbox" name="confirm">Спрашивать подтверждение (нажать дважды)</label>
+      <h3>Действия по порядку</h3>
+      <div id="macro-actions" class="macro-actions"></div>
+      <div class="add-action">
+        <select id="macro-add-type" aria-label="Тип действия"></select>
+        <button type="button" id="macro-add" class="btn">+ Добавить</button>
+      </div>
+      <div class="dlg-actions">
+        <button type="button" id="macro-delete" class="btn danger-outline">Удалить</button>
+        <button type="button" id="macro-left" class="btn" title="Сдвинуть кнопку левее">←</button>
+        <button type="button" id="macro-right" class="btn" title="Сдвинуть кнопку правее">→</button>
+        <span class="spacer"></span>
+        <button value="cancel" class="btn">Отмена</button>
+        <button value="save" class="btn primary">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-filters" class="wide">
+    <form method="dialog">
+      <h2 id="filters-title">Фильтры</h2>
+      <div id="filters-list" class="list"></div>
+      <div class="dlg-actions"><button class="btn">Закрыть</button></div>
+    </form>
+  </dialog>
+
+  <datalist id="dl-scenes"></datalist>
+  <datalist id="dl-sources"></datalist>
+  <datalist id="dl-audio"></datalist>
+  <datalist id="dl-texts"></datalist>
+  <datalist id="dl-media"></datalist>
+  <datalist id="dl-hotkeys"></datalist>
+
+  <div id="toasts" class="toasts"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
