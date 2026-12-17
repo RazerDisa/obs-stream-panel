@@ -1,11 +1,14 @@
 # Сборка установщика для Windows.
 # - Тег вида v1.2.3 → сборка и публикация в Releases (оттуда приложение берёт обновления).
 # - Запуск вручную (Actions → Windows app → Run workflow) → только сборка, установщик в артефактах.
+# - Изменения приложения в рабочих ветках (не main) → пробная сборка, установщик в артефактах.
 name: Windows app
 
 on:
   push:
     tags: ['v*']
+    branches-ignore: [main]
+    paths: ['electron/**', 'lib/**', 'public/**', 'package.json', 'package-lock.json', 'build/**', '.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:
