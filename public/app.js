@@ -32,6 +32,10 @@ const ICON = {
 
 // ---------- Состояние ----------
 
+// В приложении для Windows окно получает мост к приложению (electron/preload.cjs).
+const APP = window.streamPanelApp || null;
+let appState = null;
+
 const S = {
   obs: { connected: false },
   scenes: [], program: null, preview: null, studio: false,
@@ -114,7 +118,8 @@ function onMessage(m) {
   switch (m.type) {
     case 'authRequired': {
       const saved = localStorage.getItem('panelPassword');
-      if (saved) ws.send(JSON.stringify({ type: 'auth', password: saved }));
+      if (APP?.token) ws.send(JSON.stringify({ type: 'auth', token: APP.token }));
+      else if (saved) ws.send(JSON.stringify({ type: 'auth', password: saved }));
       else showAuth(false);
       break;
     }
@@ -865,6 +870,7 @@ function openSettings() {
     h('div', null, 'Откройте на телефоне (та же Wi-Fi сеть):', h('br'), h('code', null, url),
       s.lanUrls.length > 1 ? h('div', null, 'Другие адреса: ', s.lanUrls.slice(1).join(', ')) : ''),
   ] : [h('div', null, 'Не найден адрес в локальной сети')]));
+  renderAppSettings();
   $('#dlg-settings').returnValue = '';
   $('#dlg-settings').showModal();
 }
@@ -880,11 +886,61 @@ $('#dlg-settings').addEventListener('close', act(async () => {
     panelPassword: f.panelPassword.value,
     clearPanelPassword: f.clearPanelPassword.checked,
   };
+  if (APP && appState) {
+    appState = await APP.set({ autostart: f.appAutostart.checked, minimizeToTray: f.appTray.checked });
+  }
   await rpc({ type: 'settings', settings });
   if (settings.panelPassword) localStorage.setItem('panelPassword', settings.panelPassword);
   if (settings.clearPanelPassword) localStorage.removeItem('panelPassword');
   toast('Настройки сохранены', 'ok');
 }));
+
+// ---------- Приложение для Windows ----------
+
+function updateStatusText(u) {
+  switch (u?.status) {
+    case 'checking': return 'Проверяю обновления…';
+    case 'downloading': return `Скачиваю версию ${u.version}… ${u.percent || 0}%`;
+    case 'ready': return `Версия ${u.version} скачана и установится при выходе.`;
+    case 'latest': return 'У вас последняя версия.';
+    case 'error': return `Не удалось проверить обновления: ${u.error}`;
+    default: return '';
+  }
+}
+
+function renderAppSettings() {
+  const box = $('#app-settings');
+  box.hidden = !APP;
+  if (!APP || !appState) return;
+  const f = $('#settings-form');
+  f.appAutostart.checked = appState.autostart;
+  f.appTray.checked = appState.minimizeToTray;
+  renderAppUpdate();
+}
+
+function renderAppUpdate() {
+  if (!appState) return;
+  const u = appState.update;
+  $('#app-version').textContent = `Версия ${appState.version}${appState.packaged ? '' : ' (запуск из исходников, обновления отключены)'}`;
+  $('#app-update-status').textContent = updateStatusText(u);
+  $('#app-update-check').hidden = !appState.packaged || u.status === 'ready';
+  $('#app-update-check').disabled = u.status === 'checking' || u.status === 'downloading';
+  $('#app-update-install').hidden = u.status !== 'ready';
+}
+
+if (APP) {
+  document.body.classList.add('is-app');
+  APP.get().then((s) => { appState = s; renderAppUpdate(); });
+  APP.onState((s) => {
+    appState = s;
+    renderAppUpdate();
+    if ($('#dlg-macro').open) updateKeyHint();
+  });
+  APP.onShowSettings(() => { if (!$('#dlg-settings').open) openSettings(); });
+  $('#app-update-check').addEventListener('click', act(async () => { appState = await APP.checkUpdates(); renderAppUpdate(); }));
+  $('#app-update-install').addEventListener('click', () => APP.installUpdate());
+  $('#app-open-data').addEventListener('click', () => APP.openData());
+}
 
 // ---------- Вкладки (телефон) ----------
 
@@ -1232,8 +1288,23 @@ function moveToPage(id, page) {
 
 // ---------- Страницы ----------
 
+// Окно с одним полем ввода (вместо prompt, который не работает в приложении).
+function askText(title, label, value) {
+  const dlg = $('#dlg-ask');
+  const f = $('#ask-form');
+  $('#ask-title').textContent = title;
+  $('#ask-label').firstChild.textContent = label;
+  f.value.value = value || '';
+  dlg.returnValue = '';
+  dlg.showModal();
+  f.value.select();
+  return new Promise((resolve) => {
+    dlg.addEventListener('close', () => resolve(dlg.returnValue === 'ok' ? f.value.value : null), { once: true });
+  });
+}
+
 $('#page-add').addEventListener('click', act(async () => {
-  const name = prompt('Название новой страницы', `Страница ${S.pages.length + 1}`);
+  const name = await askText('Новая страница', 'Название', `Страница ${S.pages.length + 1}`);
   if (!name?.trim()) return;
   const p = { id: newId(), name: name.trim().slice(0, 30) };
   currentPage = p.id;
@@ -1243,7 +1314,7 @@ $('#page-add').addEventListener('click', act(async () => {
 
 $('#page-rename').addEventListener('click', act(async () => {
   const p = S.pages.find((x) => x.id === pageOf());
-  const name = prompt('Новое название страницы', p.name);
+  const name = await askText('Переименовать страницу', 'Название', p.name);
   if (!name?.trim()) return;
   await saveMacros(S.macros, S.pages.map((x) => (x.id === p.id ? { ...x, name: name.trim().slice(0, 30) } : x)));
 }));
@@ -1273,7 +1344,7 @@ document.addEventListener('keydown', (e) => {
   if (e.repeat || document.querySelector('dialog[open]')) return;
   if (e.target.closest?.('input, textarea, select, [contenteditable]')) return;
   const c = comboOf(e);
-  const m = c && S.macros.find((x) => x.key === c);
+  const m = c && S.macros.find((x) => x.key === c && !(APP && x.global));
   if (!m) return;
   e.preventDefault();
   pressMacro(m);
@@ -1283,11 +1354,17 @@ function updateKeyHint() {
   const key = $('#macro-key').value;
   const other = key && S.macros.find((m) => m.key === key && m.id !== editId);
   const hint = $('#macro-key-hint');
-  hint.classList.toggle('warn', !!other);
+  const global = $('#macro-form').mglobal.checked;
+  const failed = global && editId && appState?.globalFailed?.includes(editId);
+  hint.classList.toggle('warn', !!other || !!failed);
   hint.textContent = other
     ? `Клавиша ${key} уже назначена кнопке «${other.name}». При сохранении она останется только у этой кнопки.`
-    : key ? 'Клавиша работает, пока окно панели открыто и активно (в OBS — когда док в фокусе).' : '';
+    : failed ? `Не удалось занять ${key} во всей системе: сочетание занято другой программой или не поддерживается. Выберите другое.`
+    : !key ? ''
+    : global ? (APP ? 'Клавиша работает в любой программе, даже в игре, пока приложение Stream Panel запущено.' : 'Глобальная клавиша работает в приложении Stream Panel для Windows. В браузере — только пока окно панели активно.')
+    : 'Клавиша работает, пока окно панели открыто и активно (в OBS — когда док в фокусе).';
 }
+$('#macro-form').mglobal.addEventListener('change', updateKeyHint);
 
 $('#macro-key').addEventListener('keydown', (e) => {
   if (e.key === 'Tab') return;
@@ -1353,6 +1430,7 @@ function openMacroEditor(id) {
   f.activeColor.value = m.activeColor || '#dc2626';
   f.confirm.checked = !!m.confirm;
   f.mkey.value = m.key || '';
+  f.mglobal.checked = !!m.global;
   $('#macro-page').replaceChildren(...S.pages.map((p) => h('option', { value: p.id, selected: p.id === (m.page || pageOf()) }, p.name)));
   for (const b of ['#macro-delete', '#macro-dup', '#macro-left', '#macro-right']) $(b).hidden = !id;
   fillDatalists();
@@ -1375,6 +1453,7 @@ function collectEditor() {
     activeColor: f.useActive.checked ? f.activeColor.value : '',
     confirm: f.confirm.checked,
     key: f.mkey.value,
+    global: f.mglobal.checked,
     state: editState,
     actions: editActions,
   };

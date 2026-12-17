@@ -173,9 +173,31 @@
         <label class="check"><input type="checkbox" name="clearPanelPassword">Убрать пароль панели</label>
         <div id="lan" class="lan"></div>
       </fieldset>
+      <fieldset id="app-settings" hidden>
+        <legend>Приложение</legend>
+        <label class="check"><input type="checkbox" name="appAutostart">Запускать вместе с Windows (свёрнутым в трей)</label>
+        <label class="check"><input type="checkbox" name="appTray">При закрытии окна сворачивать в трей</label>
+        <p class="hint"><span id="app-version"></span><br><span id="app-update-status"></span></p>
+        <div class="row-btns">
+          <button type="button" id="app-update-check" class="btn small">Проверить обновления</button>
+          <button type="button" id="app-update-install" class="btn small primary" hidden>Перезапустить и обновить</button>
+          <button type="button" id="app-open-data" class="btn small">Папка с данными</button>
+        </div>
+      </fieldset>
       <div class="dlg-actions">
         <button value="cancel" class="btn">Отмена</button>
         <button value="save" class="btn primary">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-ask">
+    <form method="dialog" id="ask-form">
+      <h2 id="ask-title"></h2>
+      <label id="ask-label">Название<input name="value" maxlength="30" required></label>
+      <div class="dlg-actions">
+        <button value="cancel" class="btn" formnovalidate>Отмена</button>
+        <button value="ok" class="btn primary">OK</button>
       </div>
     </form>
   </dialog>
@@ -206,6 +228,7 @@
           </span>
         </label>
       </div>
+      <label class="check"><input type="checkbox" name="mglobal">Клавиша работает в любой программе, даже в игре (приложение для Windows)</label>
       <p id="macro-key-hint" class="hint"></p>
       <label class="check"><input type="checkbox" name="confirm">Спрашивать подтверждение (нажать дважды)</label>
       <h3>Подсветка кнопки</h3>

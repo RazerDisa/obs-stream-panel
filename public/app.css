@@ -460,3 +460,7 @@ dialog h3 { margin: 14px 0 8px; font-size: 13px; color: var(--muted); text-trans
 .tpl b { font-size: 14px; }
 .tpl small { color: var(--muted); font-size: 12px; line-height: 1.3; }
 @media (max-width: 520px) { .macro-opts { grid-template-columns: 1fr; } }
+
+/* ---------- Приложение для Windows ---------- */
+.row-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+#app-update-status:empty { display: none; }

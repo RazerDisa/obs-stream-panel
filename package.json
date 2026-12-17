@@ -1,18 +1,78 @@
 {
   "name": "obs-stream-panel",
-  "version": "1.0.0",
+  "productName": "Stream Panel",
+  "version": "1.1.0",
   "description": "Панель управления стримом: OBS + Twitch. Работает в браузере, на телефоне и как док в OBS.",
+  "author": "RazerDisa",
+  "homepage": "https://github.com/RazerDisa/obs-stream-panel",
   "type": "module",
-  "main": "server.js",
+  "main": "electron/main.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "app": "electron .",
+    "dist": "electron-builder --win --publish never"
   },
   "engines": {
     "node": ">=18"
   },
   "license": "MIT",
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "qrcode": "^1.5.4",
     "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "electron": "^45.8.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "app.streampanel.desktop",
+    "productName": "Stream Panel",
+    "copyright": "MIT",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**",
+      "lib/**",
+      "public/**",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "Stream-Panel-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Stream Panel",
+      "uninstallDisplayName": "Stream Panel",
+      "deleteAppDataOnUninstall": false,
+      "installerLanguages": [
+        "ru_RU"
+      ],
+      "language": "1049"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "RazerDisa",
+        "repo": "obs-stream-panel",
+        "releaseType": "release"
+      }
+    ]
   }
 }
