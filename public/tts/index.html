@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#18181b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Озвучка">
+<title>Озвучка — Stream Panel</title>
+<link rel="icon" href="/icon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/tts/panel.css">
+</head>
+<body>
+<header>
+  <h1><a href="/" class="back" title="Вернуться в панель">←</a> Озвучка</h1>
+  <div class="badges">
+    <span id="chatBadge" class="badge">Twitch: —</span>
+    <span id="playerBadge" class="badge">Плеер: —</span>
+  </div>
+  <nav>
+    <button data-tab="main" class="active"><i>🎛️</i><b class="l">Управление</b><b class="s">Пульт</b></button>
+    <button data-tab="alerts"><i>🔔</i><b class="l">Уведомления</b><b class="s">Алерты</b></button>
+    <button data-tab="rewards"><i>🎁</i><b class="l">Награды</b><b class="s">Награды</b></button>
+    <button data-tab="voices"><i>🎤</i><b class="l">Голоса</b><b class="s">Голоса</b></button>
+    <button data-tab="settings"><i>⚙️</i><b class="l">Настройки</b><b class="s">Опции</b></button>
+    <button data-tab="help"><i>❔</i><b class="l">Справка</b><b class="s">Справка</b></button>
+  </nav>
+</header>
+
+<main>
+  <!-- ======== Управление ======== -->
+  <section id="tab-main" class="tab active">
+    <div class="dash">
+      <div class="card">
+        <h2>Пульт</h2>
+        <div class="row toggles">
+          <label class="switch"><input type="checkbox" data-key="enabled"><span></span> Приём</label>
+          <label class="switch"><input type="checkbox" data-key="paused"><span></span> Пауза</label>
+        </div>
+        <div class="slider">
+          <label>Громкость <b id="volumeVal"></b></label>
+          <input type="range" min="0" max="100" data-key="volume">
+        </div>
+        <div class="slider">
+          <label>Скорость <b id="rateVal"></b></label>
+          <input type="range" min="-50" max="100" step="5" data-key="rate">
+        </div>
+        <div class="slider">
+          <label>Высота голоса <b id="pitchVal"></b></label>
+          <input type="range" min="-50" max="50" step="5" data-key="pitch">
+        </div>
+        <div class="row">
+          <button id="skipBtn" class="warn">⏭ Пропустить</button>
+          <button id="clearBtn" class="danger">🗑 Очистить</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Сейчас звучит</h2>
+        <div id="current" class="current empty">Тишина</div>
+        <h2 id="testH2">Тест</h2>
+        <div class="test">
+          <input id="testText" placeholder="Текст для проверки" value="Привет, чат! Это проверка озвучки. Let's go, GG!">
+          <select id="testVoice"></select>
+          <select id="testEffect" title="Эффект"></select>
+          <button id="testBtn" title="Прозвучит на стриме через плеер">▶ В очередь</button>
+          <button id="previewBtn" title="Послушать только у себя, не на стриме">🎧</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Очередь <span id="queueCount" class="count"></span></h2>
+        <ul id="queue" class="list"></ul>
+      </div>
+
+      <div class="card">
+        <h2>История</h2>
+        <ul id="history" class="list"></ul>
+      </div>
+
+      <div class="card wide">
+        <div class="cardHead">
+          <h2>Журнал событий</h2>
+          <div class="filters">
+            <label><input type="checkbox" class="logFilter" value="accept" checked> принято</label>
+            <label><input type="checkbox" class="logFilter" value="reject" checked> отклонено</label>
+            <label><input type="checkbox" class="logFilter" value="system" checked> система</label>
+            <label><input type="checkbox" class="logFilter" value="error" checked> ошибки</label>
+          </div>
+        </div>
+        <ul id="log" class="log"></ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======== Настройки ======== -->
+  <section id="tab-settings" class="tab">
+    <div id="settingsForm" class="grid"></div>
+    <div class="row"><button id="resetBtn" class="danger">Сбросить настройки по умолчанию</button></div>
+  </section>
+
+  <!-- ======== Уведомления ======== -->
+  <section id="tab-alerts" class="tab">
+    <div class="card"><div id="twitchInfo" class="hint"></div></div>
+
+    <div class="card">
+      <h2>Общие настройки</h2>
+      <div class="grid4">
+        <div class="field"><label for="alertVoice">Голос</label><select id="alertVoice" class="voiceSelect" data-key="alertVoice" data-with-default="1"></select></div>
+        <div class="field"><label for="alertPosition">Где показывать</label>
+          <select id="alertPosition" data-key="alertPosition"><option value="top">сверху</option><option value="center">по центру</option><option value="bottom">снизу</option></select></div>
+        <div class="field"><label for="alertSpeakMode">Когда читать текст</label>
+          <select id="alertSpeakMode" data-key="alertSpeakMode"><option value="after">после видео/звука</option><option value="together">вместе с видео</option></select></div>
+        <div class="field switches">
+          <label class="switch"><input type="checkbox" data-key="alertsFirst"><span></span> Без очереди</label>
+          <label class="switch"><input type="checkbox" data-key="alertChime"><span></span> Фанфара, если нет своего звука</label>
+        </div>
+      </div>
+    </div>
+
+    <div id="alertEditors" class="grid alerts"></div>
+
+    <div class="card" id="mediaCard">
+      <h2>Медиатека <span id="mediaCount" class="count"></span></h2>
+      <p class="hint">Видео (mp4, webm — со звуком), картинки и GIF, звуки (mp3, wav, ogg), до 300 МБ. Прозрачный фон — webm с альфа-каналом, GIF или PNG.</p>
+      <div class="row">
+        <input type="file" id="mediaFiles" multiple accept=".mp4,.webm,.mov,.gif,.png,.jpg,.jpeg,.webp,.apng,.mp3,.wav,.ogg,.m4a,.opus">
+        <button id="mediaUploadBtn" class="primary">Загрузить</button>
+        <div id="mediaProgress" class="progress hidden"><div></div><span></span></div>
+      </div>
+      <ul id="mediaList" class="mediaList"></ul>
+    </div>
+  </section>
+
+  <!-- ======== Награды ======== -->
+  <section id="tab-rewards" class="tab">
+    <div class="card">
+      <h2>Награды за баллы канала</h2>
+      <p class="hint">Награда («Пат-пат», «Выпить водички»…) показывает на стриме видео или картинку с текстом и озвучкой.
+        С входом в Twitch в панели работают <b>все</b> награды, без входа — только с вводом текста.
+        Награды, созданные здесь, можно включать, ставить на паузу, менять цену и удалять.</p>
+      <div class="row">
+        <button id="rewardsLoadBtn" class="primary">Загрузить награды с Twitch</button>
+        <button id="rewardCreateBtn" title="Создать новую награду на Twitch">+ Создать на Twitch</button>
+        <button id="rewardAddBtn" title="Привязать реакцию к награде по названию">+ По названию</button>
+        <span id="rewardsStatus" class="hint"></span>
+      </div>
+      <div id="twitchRewards" class="chips"></div>
+    </div>
+    <div id="rewardEditors" class="grid alerts"></div>
+  </section>
+
+  <!-- ======== Голоса ======== -->
+  <section id="tab-voices" class="tab">
+    <div class="card">
+      <h2>Голоса</h2>
+      <details class="howto"><summary>Как настраивать голоса</summary><p class="hint">
+        <b>Имя</b> — то, что зрители пишут в <code>!голос имя</code>. Движки: <b>edge</b> — нейронные голоса Microsoft (нужен интернет),
+        <b>google</b> — голос Google Переводчика (в поле «Голос» — код языка: ru, uk, en, ja…),
+        <b>piper</b> — свои офлайн-голоса (см. блок «Свои голоса — Piper» ниже),
+        <b>browser</b> — голоса браузера/Windows, работает без интернета (список подтянется из открытого плеера).
+        Скорость и высота складываются с общими, эффект накладывается в плеере — так делаются «бурундук», «демон», «рация».
+        Зрители могут добавить эффект к любому голосу через плюс: <code>!голос дмитрий+эхо</code>.<br>
+        <b>Русский и английский:</b> английские слова в сообщении читает «голос для английского». Если поле пустое, он подбирается сам:
+        мультиязычные голоса читают оба языка, остальным достаётся английский напарник того же пола (Дмитрий → Guy, Светлана → Jenny).
+      </p></details>
+      <div class="tableScroll"><table class="voices">
+        <thead><tr><th>Вкл</th><th>Имя</th><th>Синонимы (через запятую)</th><th>Движок</th><th>Голос</th><th>Голос для английского</th><th>Скорость %</th><th>Высота Гц</th><th>Эффект</th><th></th></tr></thead>
+        <tbody id="voicesBody"></tbody>
+      </table></div>
+      <datalist id="edgeVoices"></datalist>
+      <datalist id="browserVoices"></datalist>
+      <datalist id="piperVoices"></datalist>
+      <datalist id="googleLangs">
+        <option value="ru">русский</option><option value="uk">украинский</option><option value="be">белорусский</option>
+        <option value="kk">казахский</option><option value="en">английский</option><option value="en-GB">английский (британский)</option>
+        <option value="de">немецкий</option><option value="fr">французский</option><option value="es">испанский</option>
+        <option value="it">итальянский</option><option value="pl">польский</option><option value="ja">японский</option>
+        <option value="ko">корейский</option><option value="zh">китайский</option><option value="tr">турецкий</option>
+      </datalist>
+      <div class="row">
+        <button id="addVoiceBtn">+ Добавить голос</button>
+        <button id="saveVoicesBtn" class="primary">Сохранить голоса</button>
+        <button id="loadEdgeBtn">Загрузить список голосов Edge</button>
+        <button id="addDefaultsBtn" title="Добавить голоса, которые появились в новой версии программы">Добавить новые стандартные голоса</button>
+        <span id="voicesStatus" class="hint"></span>
+      </div>
+    </div>
+    <div class="card" id="userVoicesCard">
+      <h2>Голоса зрителей</h2>
+      <p class="hint">Назначьте зрителю голос по нику. <b>Закреплённый</b> голос зритель не сможет сменить командой
+        <code>!голос</code> (модераторы — могут). Ник — логин Twitch латиницей, без @.</p>
+      <div class="row assign">
+        <input id="assignLogin" placeholder="ник зрителя" list="knownUsers" autocomplete="off">
+        <select id="assignVoice"></select>
+        <select id="assignEffect"></select>
+        <label class="switch"><input type="checkbox" id="assignLock" checked><span></span> Закрепить</label>
+        <button id="assignBtn" class="primary">Назначить</button>
+      </div>
+      <datalist id="knownUsers"></datalist>
+      <input id="userSearch" class="search" placeholder="Поиск по нику…">
+      <ul id="userVoices" class="list"></ul>
+    </div>
+
+    <div class="card" id="piperCard">
+      <h2>Свои голоса — Piper (без интернета)</h2>
+      <p class="hint">
+        Piper — бесплатный синтез речи прямо на вашем компьютере. Каждый голос — это файл модели <code>.onnx</code>
+        и файл настроек <code>.onnx.json</code>. Голоса можно скачать здесь или загрузить свои
+        (например, обученные под персонажа). После скачивания нажмите «В список голосов» — голос появится у зрителей.
+      </p>
+      <div id="piperStatus" class="row"></div>
+      <div id="piperProgress" class="progress hidden"><div></div><span></span></div>
+
+      <div id="piperBody">
+        <h3>Установленные голоса</h3>
+        <ul id="piperInstalled" class="list"></ul>
+
+        <h3>Рекомендуемые</h3>
+        <div id="piperRecommended" class="chips"></div>
+
+        <h3>Каталог Piper</h3>
+        <div class="row">
+          <button id="piperCatalogBtn">Загрузить каталог</button>
+          <select id="piperLang">
+            <option value="ru">русский</option><option value="en">английский</option><option value="uk">украинский</option>
+            <option value="kk">казахский</option><option value="">все языки</option>
+          </select>
+          <input id="piperSearch" class="search" placeholder="Поиск…">
+        </div>
+        <ul id="piperCatalog" class="list"></ul>
+
+        <h3>Загрузить свой голос</h3>
+        <div class="row">
+          <input type="file" id="piperFiles" accept=".onnx,.json" multiple>
+          <button id="piperUploadBtn">Загрузить</button>
+          <span class="hint">Выберите оба файла: <code>имя.onnx</code> и <code>имя.onnx.json</code></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======== Справка ======== -->
+  <section id="tab-help" class="tab">
+    <div class="grid">
+      <div class="card">
+        <h2>Подключение к OBS</h2>
+        <ol>
+          <li>Войдите в Twitch в панели (или укажите канал во вкладке «Настройки»).</li>
+          <li>В OBS: <b>Источники → + → Браузер</b>.</li>
+          <li>URL: <code id="playerUrl"></code>, ширина 1920, высота 1080.</li>
+          <li>Отметьте <b>«Управлять аудио через OBS»</b> — громкость озвучки появится в микшере OBS отдельной дорожкой.</li>
+          <li>Добавьте <code>?clean</code> к адресу, чтобы скрыть служебную плашку «нет связи».</li>
+        </ol>
+        <p class="hint">Плеер показывает и алерты (подписки, фолловы, рейды, битсы, награды) — отдельный источник для них не нужен.
+          Открывайте плеер только в одном месте, иначе сообщения будут звучать дважды. В приложении для Windows его можно
+          не добавлять в OBS вовсе: в меню трея включите «Воспроизводить озвучку в приложении».</p>
+      </div>
+      <div class="card">
+        <h2>Команды зрителей</h2>
+        <table class="cmds" id="viewerCmds"></table>
+        <h2>Команды модераторов</h2>
+        <table class="cmds" id="modCmds"></table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- мини-пульт для телефона: что звучит, очередь, пауза, пропуск -->
+<div id="miniBar">
+  <div class="mbNow" id="mbNow"><span class="who"></span><span class="txt"></span></div>
+  <button id="mbQueue" class="mbBtn" title="Очередь">0</button>
+  <button id="mbPause" class="mbBtn" title="Пауза">⏸</button>
+  <button id="mbSkip" class="mbBtn warn" title="Пропустить">⏭</button>
+</div>
+<div id="toast"></div>
+<dialog id="askDlg"><form method="dialog">
+  <h2 id="askTitle"></h2>
+  <input id="askInput" autocomplete="off">
+  <div class="row end"><button value="ok" class="primary">OK</button><button value="cancel" formnovalidate>Отмена</button></div>
+</form></dialog>
+<script src="/tts/effects.js"></script>
+<script src="/tts/speech.js"></script>
+<script src="/tts/panel.js"></script>
+<script src="/tts/alerts.js"></script>
+</body>
+</html>

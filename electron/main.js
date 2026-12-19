@@ -45,7 +45,7 @@ let globalFailed = [];
 
 // ---------- Настройки приложения ----------
 
-const prefs = { minimizeToTray: true, trayHintShown: false, bounds: null };
+const prefs = { minimizeToTray: true, trayHintShown: false, bounds: null, playInApp: false };
 function loadPrefs() {
   try { Object.assign(prefs, JSON.parse(fs.readFileSync(PREFS_PATH(), 'utf8'))); } catch { /* по умолчанию */ }
 }
@@ -198,6 +198,24 @@ function showWindow() {
 
 // ---------- Трей ----------
 
+// Озвучка и алерты прямо из приложения: скрытое окно с плеером, без источника в OBS.
+let playerWin = null;
+function createPlayerWindow() {
+  if (playerWin) return;
+  playerWin = new BrowserWindow({
+    show: false, width: 800, height: 450, skipTaskbar: true,
+    webPreferences: { backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required', contextIsolation: true, sandbox: true },
+  });
+  playerWin.loadURL(`http://localhost:${panel.port}/player?clean`);
+  playerWin.on('closed', () => { playerWin = null; });
+}
+function destroyPlayerWindow() {
+  if (playerWin) { playerWin.destroy(); playerWin = null; }
+}
+function notify(body) {
+  if (Notification.isSupported()) new Notification({ title: 'Stream Panel', body, icon: ICON }).show();
+}
+
 function trayImage(on) {
   const img = nativeImage.createFromPath(on ? TRAY_ON : TRAY_OFF);
   return img.isEmpty() ? nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }) : img;
@@ -220,7 +238,16 @@ function buildTrayMenu() {
           { label: 'Показать QR-код', click: () => { showWindow(); win.webContents.send('show-settings'); } }]
         : [{ label: 'Нет сети', enabled: false }],
     },
-    { label: 'Алерты для OBS (копировать адрес)', click: () => clipboard.writeText(`http://localhost:${panel.port}/alerts.html`) },
+    { label: 'Плеер озвучки и алертов для OBS (копировать адрес)', click: () => clipboard.writeText(`http://localhost:${panel.port}/player`) },
+    {
+      label: 'Воспроизводить озвучку в приложении (без OBS)', type: 'checkbox', checked: prefs.playInApp, click: (i) => {
+        prefs.playInApp = i.checked; savePrefs();
+        if (i.checked) {
+          createPlayerWindow();
+          notify('Озвучка и звуки алертов теперь идут из приложения. Не добавляйте плеер ещё и в OBS — иначе всё прозвучит дважды. Картинки алертов на стриме видны только через плеер в OBS.');
+        } else destroyPlayerWindow();
+      },
+    },
     { type: 'separator' },
     { label: 'Запускать вместе с Windows', type: 'checkbox', checked: autostart(), click: (i) => { setAutostart(i.checked); pushState(); } },
     { label: 'Сворачивать в трей при закрытии', type: 'checkbox', checked: prefs.minimizeToTray, click: (i) => { prefs.minimizeToTray = i.checked; savePrefs(); pushState(); } },
@@ -350,10 +377,14 @@ async function main() {
   registerGlobalKeys(panel.macros.list);
 
   createTray();
+  if (prefs.playInApp) createPlayerWindow();
   createWindow(!process.argv.includes('--hidden'));
   initUpdater();
 }
 
 app.on('window-all-closed', () => { /* остаёмся в трее */ });
 app.on('before-quit', () => { quitting = true; });
-app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  try { panel?.tts.stop(); } catch { /* сохранить настройки озвучки перед выходом */ }
+});

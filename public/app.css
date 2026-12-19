@@ -499,3 +499,33 @@ dialog h3 { margin: 14px 0 8px; font-size: 13px; color: var(--muted); text-trans
   .timer-form > input { grid-column: 1 / -1; }
   .timer .t-time { font-size: 26px; }
 }
+
+/* ---------- Озвучка и модерация ---------- */
+.tts-status { margin: 0 0 6px; font-size: 13px; }
+.tts-status.warn { color: #ffb020; }
+.tts-now { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; min-height: 22px; margin-bottom: 8px; font-size: 14px; overflow-wrap: anywhere; }
+.tts-queue { flex: none; font-size: 12px; color: var(--muted); }
+.tts-vol { margin: 10px 0 6px; }
+.tts-vol input { width: 100%; }
+.tts-more { margin-top: 10px; }
+.tts-more summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 4px 0; }
+.tts-more[open] summary { margin-bottom: 6px; }
+.tts-more .switch-label { margin: 6px 0; }
+.mode-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+#mod .chat-form, #tts .chat-form { margin: 6px 0; }
+.msg { cursor: pointer; border-radius: 6px; }
+.msg:hover { background: var(--card-2); }
+.msg.deleted { opacity: .45; text-decoration: line-through; }
+.chat-menu { position: fixed; z-index: 50; display: grid; gap: 4px; min-width: 200px; padding: 8px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 8px 30px #000a; }
+.chat-menu .btn { justify-content: flex-start; width: 100%; }
+.chat-menu-head { font-size: 13px; color: var(--muted); padding: 0 2px 4px; }
+.chat-menu-head b { color: var(--text); }
+.chat-menu-row { display: flex; gap: 4px; }
+.chat-menu-row .btn { flex: 1; justify-content: center; }
+.ev-actions { display: inline-flex; gap: 4px; margin-left: 8px; vertical-align: middle; }
+.ev-actions .btn.small { min-height: 26px; padding: 2px 8px; }
+.ev-status { margin-left: 8px; font-size: 12px; color: var(--muted); }
+.ev.reward { border-color: #00c8af; }
+a.btn { text-decoration: none; }
+.chat-menu-row .btn { white-space: nowrap; padding: 2px 6px; }
+#tts-card .card-head .btn { white-space: nowrap; }

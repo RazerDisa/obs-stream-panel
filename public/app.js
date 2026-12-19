@@ -45,7 +45,7 @@ const S = {
   out: { stream: {}, record: {}, replay: null, vcam: null },
   stats: null, bitrate: null, lastBytes: null,
   twitch: {}, settings: {},
-  allInputs: [], macros: [], pages: [], macroStates: {}, alerts: {}, moments: [],
+  allInputs: [], macros: [], pages: [], macroStates: {}, tts: null, moments: [],
 };
 
 const fmtTime = (ms) => {
@@ -135,7 +135,7 @@ function onMessage(m) {
       S.macros = m.macros || [];
       S.pages = m.pages || [];
       S.macroStates = m.macroStates || {};
-      S.alerts = m.alerts || {};
+      S.tts = m.tts || null;
       S.moments = m.moments || [];
       if (m.clip) setClipLimits(m.clip);
       setTimers(m.timers || [], m.now);
@@ -143,7 +143,8 @@ function onMessage(m) {
       setObsStatus(m.obs);
       setTwitch(m.twitch);
       renderDeck();
-      renderAlerts();
+      renderTts();
+      renderMod();
       break;
     case 'macros': S.macros = m.macros; S.pages = m.pages || S.pages; renderDeck(); break;
     case 'macroStates': updateMacroStates(m.states); break;
@@ -162,6 +163,10 @@ function onMessage(m) {
       scrollChat(true);
       break;
     case 'chat': addChat(m.message); break;
+    case 'chatDelete': onChatDelete(m); break;
+    case 'redemptionStatus': onRedemptionStatus(m); break;
+    case 'tts': S.tts = m.tts; updateTts(); break;
+    case 'notice': toast(m.text); break;
     case 'twitchEvent':
       $('#events').prepend(eventLine(m.event));
       while ($('#events').children.length > 60) $('#events').lastChild.remove();
@@ -657,7 +662,9 @@ let twMode = null;
 let twRefs = {};
 
 function setTwitch(st) {
+  const wasLogged = S.twitch?.loggedIn;
   S.twitch = st;
+  if (wasLogged !== st.loggedIn && $('#mod')) renderMod();
   const pill = $('#pill-twitch');
   pill.classList.toggle('on', st.loggedIn && st.eventsub === 'connected');
   pill.classList.toggle('err', !!st.error || (st.loggedIn && st.eventsub === 'disconnected'));
@@ -822,13 +829,17 @@ function chatLine(m) {
     if (f.type === 'mention') return h('span', { class: 'mention' }, f.text);
     return f.text;
   });
-  return h('div', { class: 'msg' },
+  const el = h('div', { class: `msg${m.deleted ? ' deleted' : ''}`, title: 'Нажмите: шаут-аут, удалить, тайм-аут, бан, озвучить', onclick: () => openChatMenu(m, el) },
     h('time', null, clock(m.at)),
     h('span', { class: 'u', style: `color:${m.color || '#a970ff'}` }, m.user), ': ', ...parts);
+  el._msg = m;
+  return el;
 }
 
 function eventLine(e) {
-  return h('div', { class: `ev ${e.kind}` }, h('time', null, clock(e.at)), e.text);
+  const el = h('div', { class: `ev ${e.kind}` }, h('time', null, clock(e.at)), e.text, rewardButtons(e));
+  el._ev = e;
+  return el;
 }
 
 function scrollChat(force) {
@@ -1251,10 +1262,16 @@ const ACTIONS = {
   moment: { group: 'Моменты', label: 'Отметить момент', fields: [['text', 'Заметка', 'text'], ['marker', 'Маркер Twitch', { yes: 'Да', no: 'Нет' }], ['replay', 'Сохранить повтор OBS', { no: 'Нет', yes: 'Да' }]] },
   timer: { group: 'Таймеры', label: 'Таймер', fields: [['name', 'Название таймера', 'timers'], ['op', 'Действие', { start: 'Запустить (нет таймера — создать)', toggle: 'Пауза / продолжить', pause: 'Пауза', restart: 'Заново с начала', reset: 'Сбросить', adjust: 'Добавить минуты' }], ['minutes', 'Минуты (для нового таймера, «Заново» или «Добавить»)', 'number']], defaults: { minutes: 5 } },
   clip: { group: 'Моменты', label: 'Клип Twitch', fields: [['duration', 'Длина, секунд (5–60)', 'number'], ['text', 'Название / заметка', 'text']], defaults: { duration: 30 } },
+  shoutout: { group: 'Twitch', label: 'Шаут-аут', fields: [['login', 'Ник канала', 'text']] },
+  announce: { group: 'Twitch', label: 'Объявление в чат', fields: [['text', 'Текст', 'text'], ['color', 'Цвет', { primary: 'Основной', purple: 'Фиолетовый', blue: 'Синий', green: 'Зелёный', orange: 'Оранжевый' }]] },
+  chatMode: { group: 'Twitch', label: 'Режим чата', fields: [['mode', 'Режим', { emote: 'Только смайлы', followers: 'Только фолловеры', slow: 'Медленный', subs: 'Только сабы', unique: 'Без повторов' }], ['op', 'Действие', { toggle: 'Переключить', on: 'Включить', off: 'Выключить' }], ['seconds', 'Медленный: секунд между сообщениями', 'number']], defaults: { mode: 'emote', op: 'toggle', seconds: 30 } },
+  clearChat: { group: 'Twitch', label: 'Очистить чат', fields: [] },
+  reward: { group: 'Twitch', label: 'Награда за баллы', fields: [['reward', 'Название награды (созданной в панели)', 'text'], ['op', 'Действие', { toggle: 'Включить / выключить', on: 'Включить', off: 'Выключить', togglePause: 'Пауза / продолжить' }]], defaults: { op: 'toggle' } },
+  tts: { group: 'Озвучка', label: 'Озвучка', fields: [['op', 'Действие', { togglePause: 'Пауза / продолжить', skip: 'Пропустить', clear: 'Очистить очередь', toggle: 'Приём вкл / выкл', say: 'Произнести текст', volume: 'Громкость' }], ['text', 'Текст (для «Произнести»)', 'text'], ['volume', 'Громкость, % (для «Громкость»)', 'number']], defaults: { op: 'togglePause', volume: 80 } },
   delay: { group: 'Прочее', label: 'Пауза', fields: [['ms', 'Миллисекунды', 'number']], defaults: { ms: 1000 } },
 };
 
-$('#macro-add-type').replaceChildren(...['OBS', 'Twitch', 'Моменты', 'Прочее'].map((g) => h('optgroup', { label: g },
+$('#macro-add-type').replaceChildren(...['OBS', 'Twitch', 'Озвучка', 'Моменты', 'Таймеры', 'Прочее'].map((g) => h('optgroup', { label: g },
   Object.entries(ACTIONS).filter(([, a]) => a.group === g).map(([type, a]) => h('option', { value: type }, a.label)))));
 
 function fillDl(id, names) {
@@ -1536,6 +1553,8 @@ const STATES = {
   recording: { label: 'Идёт запись', fields: [] },
   replay: { label: 'Буфер повтора включён', fields: [] },
   vcam: { label: 'Виртуальная камера включена', fields: [] },
+  ttsPaused: { label: 'Озвучка на паузе', fields: [] },
+  ttsOff: { label: 'Приём озвучки выключен', fields: [] },
 };
 $('#macro-state-type').replaceChildren(...Object.entries(STATES).map(([v, s]) => h('option', { value: v }, s.label)));
 $('#macro-state-type').addEventListener('change', (e) => { editState = { type: e.target.value }; renderStateFields(); });
@@ -1957,46 +1976,224 @@ setInterval(() => {
   }
 }, 1000);
 
-// ---------- Алерты ----------
+// ---------- Озвучка и алерты ----------
+// Короткий пульт: что звучит, очередь, пауза, пропуск, громкость, проверка алертов.
+// Всё остальное (голоса, свои картинки и звуки, награды) — на странице /tts.
 
-function renderAlerts() {
-  const a = S.alerts;
-  const box = $('#alerts');
-  if (!a || !('duration' in a)) return;
-  if (box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
-  const url = `http://localhost:${S.settings.port || 3000}/alerts.html`;
-  const urlInput = h('input', { value: url, readonly: true, 'aria-label': 'Адрес страницы алертов' });
+const ttsCtl = (op, extra) => rpc({ type: 'ttsControl', op, ...extra });
+const ttsRefs = {};
+
+function renderTts() {
+  const box = $('#tts');
+  const playerUrl = `http://localhost:${S.settings.port || 3000}/player`;
+  const urlInput = h('input', { value: playerUrl, readonly: true, 'aria-label': 'Адрес плеера для OBS' });
   const copy = h('button', {
     class: 'btn small', type: 'button',
     onclick: async () => {
-      try { await navigator.clipboard.writeText(url); } catch { urlInput.select(); document.execCommand('copy'); }
+      try { await navigator.clipboard.writeText(playerUrl); } catch { urlInput.select(); document.execCommand('copy'); }
       toast('Ссылка скопирована', 'ok');
     },
   }, 'Копировать');
-  const save = (patch) => rpc({ type: 'alertsSave', alerts: { ...S.alerts, ...patch } }).catch(toastErr);
-  const num = (key, label, attrs) => h('label', { class: 'field' }, h('span', null, label),
-    h('input', { type: 'number', value: a[key], ...attrs, onchange: (e) => save({ [key]: Number(e.target.value) }) }));
-  const flags = [['follow', 'Фолловы'], ['sub', 'Подписки'], ['gift', 'Подарки'], ['cheer', 'Битсы'], ['raid', 'Рейды']];
-  const tests = [['follow', 'Фоллов'], ['sub', 'Подписка'], ['resub', 'Продление'], ['gift', 'Подарок'], ['cheer', 'Битсы'], ['raid', 'Рейд']];
+  ttsRefs.status = h('p', { class: 'muted tts-status' });
+  ttsRefs.now = h('div', { class: 'tts-now' });
+  ttsRefs.enabled = h('button', { class: 'btn small', type: 'button', title: 'Принимать сообщения из чата', onclick: act(() => ttsCtl('toggle')) }, 'Приём');
+  ttsRefs.pause = h('button', { class: 'btn small', type: 'button', onclick: act(() => ttsCtl('togglePause')) }, '⏸ Пауза');
+  ttsRefs.volume = h('input', { type: 'range', min: 0, max: 100, 'aria-label': 'Громкость озвучки', onchange: (e) => ttsCtl('volume', { volume: Number(e.target.value) }).catch(toastErr) });
+  ttsRefs.volLabel = h('b');
+  const say = h('input', { maxlength: 300, placeholder: 'Озвучить текст…', autocomplete: 'off', 'aria-label': 'Текст для озвучки' });
+  const tests = [['follow', 'Фоллов'], ['sub', 'Подписка'], ['resub', 'Продление'], ['subgift', 'Подарок'], ['cheer', 'Битсы'], ['raid', 'Рейд']];
   box.replaceChildren(
-    h('p', { class: 'muted' }, 'В OBS добавьте источник «Браузер» с этим адресом, размер 800×400. Фон прозрачный.'),
-    h('div', { class: 'copy-row' }, urlInput, copy),
-    h('div', { class: 'alert-flags' }, flags.map(([k, l]) => h('label', null,
-      h('input', { type: 'checkbox', checked: a[k], onchange: (e) => save({ [k]: e.target.checked }) }), l))),
-    h('div', { class: 'inline' },
-      num('duration', 'Показ, сек', { min: 2, max: 30 }),
-      num('minBits', 'Мин. битсов', { min: 1 }),
-      num('minRaid', 'Мин. зрителей рейда', { min: 1 })),
-    h('label', { class: 'field' }, h('span', null, 'Громкость звука'),
-      h('input', { type: 'range', min: 0, max: 100, value: Math.round(a.volume * 100), onchange: (e) => save({ volume: e.target.value / 100 }) })),
-    h('h3', null, 'Проверить'),
-    h('div', { class: 'tw-actions' }, tests.map(([k, l]) => h('button', {
-      class: 'btn small',
-      onclick: act(async () => {
-        const n = await rpc({ type: 'testAlert', kind: k });
-        if (!n) toast('Страница алертов сейчас не открыта ни в OBS, ни в браузере', 'err');
+    ttsRefs.status,
+    ttsRefs.now,
+    h('div', { class: 'tw-actions' },
+      ttsRefs.enabled, ttsRefs.pause,
+      h('button', { class: 'btn small', type: 'button', onclick: act(() => ttsCtl('skip')) }, '⏭ Пропустить'),
+      h('button', { class: 'btn small', type: 'button', title: 'Очистить очередь', onclick: act(() => ttsCtl('clear')) }, '🗑 Очередь')),
+    h('label', { class: 'field tts-vol' }, h('span', null, 'Громкость ', ttsRefs.volLabel), ttsRefs.volume),
+    h('form', {
+      class: 'chat-form',
+      onsubmit: act(async (e) => {
+        e.preventDefault();
+        if (!say.value.trim()) return;
+        await ttsCtl('say', { text: say.value.trim(), displayName: 'Панель' });
+        say.value = '';
       }),
-    }, l))));
+    }, say, h('button', { class: 'btn' }, '🔊')),
+    h('details', { class: 'tts-more' },
+      h('summary', null, 'Плеер для OBS и проверка алертов'),
+      h('p', { class: 'muted' }, 'Добавьте в OBS источник «Браузер» с этим адресом, 1920×1080, и включите «Управлять аудио через OBS». Плеер озвучивает чат и показывает алерты.'),
+      h('div', { class: 'copy-row' }, urlInput, copy),
+      h('div', { class: 'tw-actions' }, tests.map(([k, l]) => h('button', {
+        class: 'btn small', type: 'button',
+        onclick: act(async () => {
+          const players = await rpc({ type: 'testAlert', kind: k });
+          if (!players) toast('Плеер сейчас не открыт ни в OBS, ни в браузере', 'err');
+        }),
+      }, l)))));
+  updateTts();
+}
+
+function updateTts() {
+  const t = S.tts;
+  if (!t || !ttsRefs.status) return;
+  const chat = t.chat || {};
+  const chatText = chat.status === 'connected' ? `читаю чат #${chat.channel}`
+    : chat.channel ? `чат #${chat.channel}: ${chat.status === 'connecting' ? 'подключение…' : chat.detail || 'нет связи'}`
+      : 'канал не задан — войдите в Twitch';
+  ttsRefs.status.textContent = `${t.players ? `Плеер: ${t.players} шт.` : 'Плеер не открыт'} · ${chatText}`;
+  ttsRefs.status.classList.toggle('warn', !t.players);
+  ttsRefs.now.replaceChildren(t.current
+    ? h('span', null, '🔊 ', h('b', null, t.current.displayName || ''), ' ', t.current.text || '')
+    : h('span', { class: 'muted' }, 'Тишина'),
+  t.queue ? h('span', { class: 'tts-queue' }, `в очереди: ${t.queue}`) : '');
+  ttsRefs.enabled.classList.toggle('on', !!t.enabled);
+  ttsRefs.enabled.textContent = t.enabled ? '✓ Приём' : 'Приём выкл';
+  ttsRefs.pause.classList.toggle('on', !!t.paused);
+  ttsRefs.pause.textContent = t.paused ? '▶ Продолжить' : '⏸ Пауза';
+  if (document.activeElement !== ttsRefs.volume) ttsRefs.volume.value = t.volume;
+  ttsRefs.volLabel.textContent = `${t.volume}%`;
+}
+
+// ---------- Шаут-ауты и модерация ----------
+
+const CHAT_MODES = [
+  ['emote_mode', 'Только смайлы'],
+  ['follower_mode', 'Только фолловеры'],
+  ['slow_mode', 'Медленный 30 с'],
+  ['subscriber_mode', 'Только сабы'],
+  ['unique_chat_mode', 'Без повторов'],
+];
+let chatModes = null;
+let modLoaded = false;
+
+async function loadChatModes() {
+  try { chatModes = await tw('getChatSettings', {}); } catch { chatModes = null; }
+  renderMod();
+}
+
+function renderMod() {
+  const box = $('#mod');
+  const st = S.twitch || {};
+  if (!st.loggedIn) {
+    modLoaded = false;
+    box.replaceChildren(h('p', { class: 'muted' }, 'Войдите в Twitch (карточка выше), чтобы делать шаут-ауты и управлять чатом.'));
+    return;
+  }
+  if (!modLoaded) { modLoaded = true; loadChatModes(); }
+  if (box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+  const so = S.settings.shoutout || {};
+  const login = h('input', { placeholder: 'ник канала', autocomplete: 'off', 'aria-label': 'Ник для шаут-аута' });
+  const saveSo = (patch) => rpc({ type: 'shoutoutSettings', shoutout: patch }).catch(toastErr);
+  box.replaceChildren(
+    h('form', {
+      class: 'chat-form',
+      onsubmit: act(async (e) => {
+        e.preventDefault();
+        const name = login.value.trim().replace(/^@/, '');
+        if (!name) return;
+        const u = await rpc({ type: 'shoutout', params: { login: name } });
+        login.value = '';
+        toast(`Шаут-аут: ${u?.name || name}`, 'ok');
+      }),
+    }, login, h('button', { class: 'btn primary' }, '📣 Шаут-аут')),
+    h('h3', null, 'Режимы чата'),
+    h('div', { class: 'mode-chips' }, chatModes
+      ? CHAT_MODES.map(([k, l]) => h('button', {
+        class: `btn small${chatModes[k] ? ' on' : ''}`, type: 'button', 'aria-pressed': String(!!chatModes[k]),
+        onclick: act(async () => {
+          const patch = { [k]: !chatModes[k] };
+          if (k === 'slow_mode' && patch[k]) patch.slow_mode_wait_time = 30;
+          chatModes = await tw('updateChatSettings', { settings: patch });
+          renderMod();
+        }),
+      }, l))
+      : h('p', { class: 'muted' }, 'Нет доступа к настройкам чата — войдите в Twitch заново (нужны новые разрешения).')),
+    h('div', { class: 'tw-actions' },
+      h('button', {
+        class: 'btn small', type: 'button',
+        onclick: act(async () => {
+          const text = await askText('Объявление в чат', 'Текст (выделяется цветом)', '');
+          if (text?.trim()) await tw('announce', { message: text.trim() });
+        }),
+      }, '📢 Объявление'),
+      h('button', {
+        class: 'btn small danger', type: 'button',
+        onclick: act(async () => { if (confirm('Очистить весь чат?')) await tw('clearChat', {}); }),
+      }, '🧹 Очистить чат')),
+    h('details', { class: 'tts-more' },
+      h('summary', null, 'Настройки шаут-аутов'),
+      h('label', { class: 'switch-label' }, h('input', { type: 'checkbox', checked: !!so.autoRaid, onchange: (e) => saveSo({ autoRaid: e.target.checked }) }), h('span', { class: 'switch' }), 'Авто-шаут-аут при рейде'),
+      h('label', { class: 'switch-label' }, h('input', { type: 'checkbox', checked: !!so.announce, onchange: (e) => saveSo({ announce: e.target.checked }) }), h('span', { class: 'switch' }), 'Писать объявление в чат'),
+      h('label', { class: 'field' }, h('span', null, 'Текст объявления: {name}, {login}, {game}'),
+        h('input', { value: so.text || '', maxlength: 400, onchange: (e) => saveSo({ text: e.target.value }) })),
+      h('label', { class: 'field' }, h('span', null, 'Команда модераторов в чате (пусто — выключена)'),
+        h('input', { value: so.command || '', maxlength: 20, placeholder: '!so', onchange: (e) => saveSo({ command: e.target.value }) }))));
+}
+
+// Меню действий над сообщением чата: нажмите на сообщение.
+let chatMenu = null;
+function closeChatMenu() { chatMenu?.remove(); chatMenu = null; }
+document.addEventListener('click', (e) => { if (chatMenu && !chatMenu.contains(e.target) && !e.target.closest('.msg')) closeChatMenu(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeChatMenu(); });
+
+function openChatMenu(m, el) {
+  closeChatMenu();
+  if (!S.twitch?.loggedIn) return;
+  const own = m.userId && m.userId === S.twitch.user?.id;
+  const item = (label, fn, cls = '') => h('button', { class: `btn small ${cls}`, type: 'button', onclick: act(async () => { closeChatMenu(); await fn(); }) }, label);
+  const timeout = (sec, label) => item(label, async () => {
+    await tw('ban', { userId: m.userId, duration: sec, reason: 'Тайм-аут из панели' });
+    toast(`${m.user}: тайм-аут ${label}`, 'ok');
+  });
+  chatMenu = h('div', { class: 'chat-menu', role: 'menu' },
+    h('div', { class: 'chat-menu-head' }, h('b', null, m.user), m.login && m.login !== m.user.toLowerCase() ? ` (${m.login})` : ''),
+    item('🔊 Озвучить', () => ttsCtl('say', { text: m.text, displayName: m.user })),
+    own ? '' : item('📣 Шаут-аут', async () => { const u = await rpc({ type: 'shoutout', params: { userId: m.userId, login: m.login } }); toast(`Шаут-аут: ${u?.name || m.user}`, 'ok'); }),
+    m.id && !m.deleted ? item('🗑 Удалить сообщение', () => tw('deleteMessage', { messageId: m.id })) : '',
+    own ? '' : h('div', { class: 'chat-menu-row' }, timeout(60, '1 мин'), timeout(600, '10 мин'), timeout(3600, '1 ч')),
+    own ? '' : item('⛔ Бан', async () => {
+      if (!confirm(`Забанить ${m.user}?`)) return;
+      await tw('ban', { userId: m.userId, reason: 'Бан из панели' });
+      toast(`${m.user} забанен`, 'ok');
+    }, 'danger'),
+    m.login ? item('🔇 Запретить озвучку', async () => { await ttsCtl('ban', { login: m.login }); toast(`${m.user} больше не озвучивается`, 'ok'); }) : '');
+  document.body.append(chatMenu);
+  const r = el.getBoundingClientRect();
+  const w = chatMenu.offsetWidth, hgt = chatMenu.offsetHeight;
+  chatMenu.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, r.left + 20))}px`;
+  chatMenu.style.top = `${r.bottom + hgt + 8 < innerHeight ? r.bottom + 4 : Math.max(8, r.top - hgt - 4)}px`;
+}
+
+function onChatDelete(info) {
+  for (const el of $('#chat').children) {
+    const m = el._msg;
+    if (!m) continue;
+    if (info.all || (info.ids && info.ids.includes(m.id)) || (info.userId && m.userId === info.userId)) {
+      m.deleted = true;
+      el.classList.add('deleted');
+    }
+  }
+}
+
+// Награды за баллы: «выполнено» или «вернуть баллы» прямо из ленты событий.
+function rewardButtons(e) {
+  if (e.kind !== 'reward' || !e.redemptionId) return '';
+  if (e.status && e.status !== 'UNFULFILLED') {
+    return h('span', { class: 'ev-status' }, e.status === 'FULFILLED' ? '✓ выполнено' : '↩ баллы возвращены');
+  }
+  const set = (status) => act(async () => { await tw('redemption', { rewardId: e.rewardId, redemptionId: e.redemptionId, status }); });
+  return h('span', { class: 'ev-actions' },
+    h('button', { class: 'btn small', type: 'button', title: 'Отметить выполненной', onclick: set('FULFILLED') }, '✓'),
+    h('button', { class: 'btn small', type: 'button', title: 'Отменить и вернуть баллы зрителю', onclick: set('CANCELED') }, '↩'));
+}
+
+function onRedemptionStatus({ redemptionId, status }) {
+  for (const el of $('#events').children) {
+    if (el._ev?.redemptionId !== redemptionId) continue;
+    el._ev.status = status;
+    el.replaceWith(eventLine(el._ev));
+    return;
+  }
 }
 
 // ---------- Моменты и клипы ----------

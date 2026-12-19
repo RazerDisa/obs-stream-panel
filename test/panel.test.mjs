@@ -1,0 +1,157 @@
+// Сервер панели целиком: озвучка внутри панели, вход по паролю, команды озвучки,
+// кнопки-макросы для озвучки и события Twitch → алерты. Без OBS и без интернета.
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import WebSocket from 'ws';
+import { startPanel } from '../lib/panel-server.js';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'panel-test-'));
+const port = 35000 + Math.floor(Math.random() * 1000);
+fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({
+  port,
+  panelPassword: 'secret',
+  obs: { url: 'ws://127.0.0.1:9', password: '' },
+  alerts: { follow: false, minRaid: 7 },
+}));
+// старая озвучка не должна подтянуться с этого компьютера
+process.env.APPDATA = path.join(dir, 'no-appdata');
+
+const panel = await startPanel({ dataDir: path.join(dir, 'data'), configPath: path.join(dir, 'config.json') });
+const base = `http://127.0.0.1:${port}`;
+test.after(() => panel.close());
+
+function connect(role) {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws${role ? `?role=${role}` : ''}`, { headers: { Origin: base } });
+  const queue = [];
+  const waiters = [];
+  ws.on('message', (raw) => {
+    const m = JSON.parse(raw);
+    const i = waiters.findIndex((w) => w.pred(m));
+    if (i >= 0) waiters.splice(i, 1)[0].resolve(m); else queue.push(m);
+  });
+  ws.next = (pred, ms = 3000) => {
+    const i = queue.findIndex(pred);
+    if (i >= 0) return Promise.resolve(queue.splice(i, 1)[0]);
+    return new Promise((resolve, reject) => {
+      const w = { pred, resolve };
+      waiters.push(w);
+      setTimeout(() => { const j = waiters.indexOf(w); if (j >= 0) { waiters.splice(j, 1); reject(new Error('нет сообщения')); } }, ms);
+    });
+  };
+  let seq = 0;
+  ws.rpc = async (msg) => {
+    const id = ++seq;
+    ws.send(JSON.stringify({ ...msg, id }));
+    const r = await ws.next((m) => m.type === 'response' && m.id === id);
+    if (!r.ok) throw new Error(r.error);
+    return r.data;
+  };
+  return new Promise((resolve) => ws.on('open', () => resolve(ws)));
+}
+
+async function login(role) {
+  const ws = await connect(role);
+  await ws.next((m) => m.type === 'authRequired');
+  ws.send(JSON.stringify({ type: 'auth', password: 'secret' }));
+  const ok = await ws.next((m) => m.type === 'authOk');
+  ws.session = ok.session;
+  return ws;
+}
+
+test('страницы озвучки и плеера открываются по коротким адресам', async () => {
+  for (const p of ['/', '/tts', '/tts/panel.js', '/player', '/alerts.html']) {
+    const r = await fetch(base + p);
+    assert.equal(r.status, 200, p);
+  }
+  const html = await (await fetch(base + '/alerts.html')).text();
+  assert.match(html, /\/tts\/player\.js/, 'старый адрес алертов теперь открывает плеер');
+});
+
+test('API озвучки закрыто паролем для чужих устройств, но открыто по ключу сессии', async () => {
+  // запрос «с телефона»: не с этого компьютера
+  const lan = Object.values(os.networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal);
+  if (lan) {
+    const r = await fetch(`http://${lan.address}:${port}/api/tts/media`);
+    assert.equal(r.status, 401);
+  }
+  const ws = await login();
+  assert.ok(ws.session, 'после входа выдаётся ключ сессии');
+  if (lan) {
+    const r = await fetch(`http://${lan.address}:${port}/api/tts/media`, { headers: { 'X-Session': ws.session } });
+    assert.equal(r.status, 200);
+  }
+  ws.close();
+});
+
+test('неверный пароль не пускает', async () => {
+  const ws = await connect();
+  await ws.next((m) => m.type === 'authRequired');
+  ws.send(JSON.stringify({ type: 'auth', password: 'nope' }));
+  await ws.next((m) => m.type === 'authFailed');
+  ws.close();
+});
+
+test('старые настройки алертов переехали в озвучку', async () => {
+  await new Promise((r) => setTimeout(r, 400)); // настройки пишутся на диск с задержкой
+  const s = JSON.parse(fs.readFileSync(path.join(dir, 'data', 'tts', 'settings.json'), 'utf8'));
+  assert.equal(s.alerts.follow.enabled, false);
+  assert.equal(s.alerts.raid.minViewers, 7);
+  assert.ok(s.alerts.cheer, 'есть алерт на битсы');
+});
+
+test('пульт озвучки из панели: пауза, громкость, текст в очередь', async () => {
+  const ws = await login();
+  const state = await ws.next((m) => m.type === 'state');
+  assert.equal(state.tts.paused, false);
+
+  await ws.rpc({ type: 'ttsControl', op: 'pause' });
+  const paused = await ws.next((m) => m.type === 'tts' && m.tts.paused);
+  assert.equal(paused.tts.paused, true);
+
+  await ws.rpc({ type: 'ttsControl', op: 'volume', volume: 35 });
+  await ws.next((m) => m.type === 'tts' && m.tts.volume === 35);
+
+  await ws.rpc({ type: 'ttsControl', op: 'say', text: 'проверка', displayName: 'Панель' });
+  await ws.next((m) => m.type === 'tts' && m.tts.queue + (m.tts.current ? 1 : 0) >= 1);
+
+  await ws.rpc({ type: 'ttsControl', op: 'clear' });
+  await ws.rpc({ type: 'ttsControl', op: 'resume' });
+  await assert.rejects(ws.rpc({ type: 'ttsControl', op: 'взлом' }), /Неизвестная команда/);
+  ws.close();
+});
+
+test('кнопка-макрос управляет озвучкой и подсвечивается', async () => {
+  const ws = await login();
+  await ws.rpc({
+    type: 'macrosSave',
+    pages: [{ id: 'p1', name: 'Главная' }],
+    macros: [{ id: 'm1', page: 'p1', name: 'Пауза озвучки', actions: [{ type: 'tts', op: 'togglePause' }], state: { type: 'auto' } }],
+  });
+  await ws.rpc({ type: 'macroRun', macroId: 'm1' });
+  assert.equal(panel.tts.summary().paused, true);
+  const st = await ws.next((m) => m.type === 'macroStates' && m.states.m1 === true, 5000);
+  assert.equal(st.states.m1, true);
+  await ws.rpc({ type: 'macroRun', macroId: 'm1' });
+  assert.equal(panel.tts.summary().paused, false);
+  ws.close();
+});
+
+test('битсы и рейд из Twitch становятся алертами в плеере', async () => {
+  const player = await connect('player');
+  await player.next((m) => m.type === 'settings' || m.type === 'init', 3000).catch(() => {});
+  panel.twitch.emit('event', { kind: 'cheer', user: 'Зритель', login: 'viewer', userId: '5', amount: 500, message: 'держи', text: '' });
+  const msg = await player.next((m) => m.type === 'play' && m.alert === 'cheer', 5000);
+  assert.match(msg.text, /500 бит/);
+  player.close();
+});
+
+test('страница /tts входит по паролю панели и получает настройки без секретов', async () => {
+  const ws = await login('tts');
+  const init = await ws.next((m) => m.type === 'init');
+  assert.ok(init.settings.voices.length > 0);
+  assert.ok(!('botToken' in init.settings) || init.settings.botToken === '' || /•/.test(init.settings.botToken), 'токен бота не уходит в браузер');
+  ws.close();
+});

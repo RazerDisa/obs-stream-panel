@@ -16,7 +16,7 @@ try {
   const urls = panel.lanUrls();
   console.log('\n  Панель управления стримом запущена\n');
   console.log(`  На этом компьютере / в доке OBS:  http://localhost:${panel.port}`);
-  console.log(`  Алерты (источник «Браузер»):      http://localhost:${panel.port}/alerts.html`);
+  console.log(`  Озвучка и алерты (в OBS «Браузер»): http://localhost:${panel.port}/player`);
   for (const u of urls) console.log(`  С телефона (та же Wi-Fi сеть):    ${u}`);
   if (urls[0]) {
     console.log('\n  Отсканируйте камерой телефона:\n');
@@ -25,6 +25,8 @@ try {
   if (!panel.config.panelPassword) {
     console.log('  ⚠  Пароль панели не задан: управлять может любой в вашей сети. Задайте его в настройках панели.\n');
   }
+  // Ctrl+C: дописать настройки озвучки на диск и выйти
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { try { panel.tts.stop(); } catch { /* выходим всё равно */ } process.exit(0); });
 } catch (e) {
   console.error(e.code === 'EADDRINUSE' ? `${e.message} Или запустите с PORT=3001.` : e);
   process.exit(1);
