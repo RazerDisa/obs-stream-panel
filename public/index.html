@@ -88,6 +88,20 @@
         <div id="deck" class="deck"></div>
       </section>
 
+      <section class="card" data-sec="deck" id="timers-card">
+        <div class="card-head">
+          <h2>Таймеры</h2>
+          <button id="timer-sound" class="btn small" type="button" aria-pressed="true" title="Звук, когда время вышло (на этом устройстве)">🔔 Звук</button>
+        </div>
+        <form id="timer-form" class="timer-form" autocomplete="off">
+          <input name="tname" maxlength="40" placeholder="Название таймера" aria-label="Название таймера">
+          <label class="timer-min"><input name="tmin" inputmode="decimal" placeholder="5" aria-label="Время в минутах" required><span>мин</span></label>
+          <button class="btn primary">▶ Запустить</button>
+        </form>
+        <div class="presets timer-presets" id="timer-presets"></div>
+        <div id="timers" class="timers"></div>
+      </section>
+
       <section class="card" data-sec="audio">
         <h2>Звук</h2>
         <div id="mixer" class="mixer"></div>
@@ -194,7 +208,7 @@
   <dialog id="dlg-ask">
     <form method="dialog" id="ask-form">
       <h2 id="ask-title"></h2>
-      <label id="ask-label">Название<input name="value" maxlength="30" required></label>
+      <label id="ask-label">Название<input name="value" maxlength="40" required></label>
       <div class="dlg-actions">
         <button value="cancel" class="btn" formnovalidate>Отмена</button>
         <button value="ok" class="btn primary">OK</button>
@@ -291,6 +305,7 @@
   <datalist id="dl-texts"></datalist>
   <datalist id="dl-media"></datalist>
   <datalist id="dl-hotkeys"></datalist>
+  <datalist id="dl-timers"></datalist>
 
   <div id="toasts" class="toasts"></div>
   <script type="module" src="/app.js"></script>

@@ -138,6 +138,7 @@ function onMessage(m) {
       S.alerts = m.alerts || {};
       S.moments = m.moments || [];
       if (m.clip) setClipLimits(m.clip);
+      setTimers(m.timers || [], m.now);
       renderMoments();
       setObsStatus(m.obs);
       setTwitch(m.twitch);
@@ -149,6 +150,8 @@ function onMessage(m) {
     case 'moments': S.moments = m.moments; renderMoments(); break;
     case 'clipDefault': setClipDuration(m.duration); break;
     case 'macroRun': onMacroRun(m); break;
+    case 'timers': setTimers(m.timers, m.now); break;
+    case 'timerDone': onTimerDone(m.timer); break;
     case 'obsStatus': setObsStatus(m); break;
     case 'obsEvent': onObsEvent(m.eventType, m.eventData); break;
     case 'meters': updateMeters(m.inputs); break;
@@ -851,6 +854,147 @@ $('#chat-form').addEventListener('submit', act(async (e) => {
   try { await tw('chat', { message: text }); } catch (err) { input.value = text; throw err; }
 }));
 
+// ---------- Таймеры ----------
+
+let timersList = [];
+let clockOffset = 0; // часы сервера минус часы устройства: телефон может спешить или отставать
+const timerEls = new Map();
+const serverNow = () => Date.now() + clockOffset;
+const tm = (op, params) => rpc({ type: 'timer', op, params });
+
+function timerText(ms) {
+  const t = Math.ceil(Math.max(0, ms) / 1000);
+  const hh = Math.floor(t / 3600), mm = Math.floor(t / 60) % 60, ss = t % 60;
+  const p = (n) => String(n).padStart(2, '0');
+  return hh ? `${hh}:${p(mm)}:${p(ss)}` : `${p(mm)}:${p(ss)}`;
+}
+const minutesText = (ms) => {
+  const m = ms / 60000;
+  return Number.isInteger(m) ? `${m} мин` : m < 1 ? `${Math.round(ms / 1000)} с` : `${m.toFixed(1).replace('.', ',')} мин`;
+};
+const timerLeft = (t) => (t.status === 'running' ? Math.max(0, t.endsAt - serverNow()) : t.left);
+
+function setTimers(list, now) {
+  if (now) clockOffset = now - Date.now();
+  timersList = list || [];
+  renderTimers();
+}
+
+function renderTimers() {
+  const box = $('#timers');
+  timerEls.clear();
+  if (!timersList.length) {
+    box.replaceChildren(h('div', { class: 'empty' }, 'Напишите название и время в минутах и нажмите «Запустить». Таймер идёт на сервере: его видно на всех устройствах.'));
+    return;
+  }
+  box.replaceChildren(...timersList.map((t) => {
+    const time = h('div', { class: 't-time' });
+    const bar = h('i');
+    const running = t.status === 'running';
+    const el = h('div', { class: `timer ${t.status}` },
+      h('div', { class: 't-top' },
+        h('button', { class: 't-name', type: 'button', title: 'Изменить название и время', onclick: () => editTimer(t) },
+          t.name, h('small', null, minutesText(t.duration))),
+        time),
+      h('div', { class: 't-bar' }, bar),
+      h('div', { class: 't-btns' },
+        h('button', { class: `btn small grow ${running ? '' : 'primary'}`, type: 'button', onclick: act(() => tm(running ? 'pause' : 'start', { timerId: t.id })) },
+          running ? '⏸ Пауза' : t.status === 'paused' ? '▶ Продолжить' : t.status === 'done' ? '↻ Ещё раз' : '▶ Старт'),
+        h('button', { class: 'btn small', type: 'button', title: 'Отнять минуту', onclick: act(() => tm('adjust', { timerId: t.id, delta: -1 })) }, '−1'),
+        h('button', { class: 'btn small', type: 'button', title: 'Добавить минуту', onclick: act(() => tm('adjust', { timerId: t.id, delta: 1 })) }, '+1'),
+        h('button', { class: 'btn small', type: 'button', title: 'Сбросить', disabled: t.status === 'idle', onclick: act(() => tm('reset', { timerId: t.id })) }, '↺'),
+        h('button', { class: 'btn small', type: 'button', title: 'Адрес для источника «Браузер» в OBS', onclick: act(() => copyTimerUrl(t)) }, 'OBS'),
+        h('button', { class: 'btn small', type: 'button', title: 'Удалить', onclick: act(async () => { if (confirm(`Удалить таймер «${t.name}»?`)) await tm('remove', { timerId: t.id }); }) }, '✕')));
+    timerEls.set(t.id, { t, time, bar });
+    return el;
+  }));
+  tickTimers();
+}
+
+function tickTimers() {
+  for (const { t, time, bar } of timerEls.values()) {
+    const left = timerLeft(t);
+    time.textContent = t.status === 'done' ? '00:00' : timerText(left);
+    bar.style.width = `${t.duration ? Math.min(100, (left / t.duration) * 100) : 0}%`;
+  }
+}
+setInterval(tickTimers, 250);
+
+async function copyTimerUrl(t) {
+  const url = `http://localhost:${S.settings.port || location.port || 3000}/timer.html?name=${encodeURIComponent(t.name)}`;
+  await copyText(url);
+  toast('Адрес скопирован. В OBS: Источники → + → Браузер → вставьте адрес', 'ok');
+}
+
+async function editTimer(t) {
+  const name = await askText('Таймер', 'Название', t.name);
+  if (name == null) return;
+  const min = await askText('Таймер', 'Время, минут', String(+(t.duration / 60000).toFixed(2)).replace('.', ','));
+  if (min == null) return;
+  const minutes = Number(min.replace(',', '.'));
+  const changed = Math.round(minutes * 60000) !== t.duration;
+  await tm('update', { timerId: t.id, name, ...(changed ? { minutes } : {}) }).catch(toastErr);
+}
+
+// Время вышло: звук, вибрация и сообщение на всех открытых панелях.
+let timerAudio = null;
+const timerSoundOn = () => localStorage.getItem('timerSound') !== '0';
+function timerBeep() {
+  if (!timerSoundOn()) return;
+  try {
+    timerAudio ||= new (window.AudioContext || window.webkitAudioContext)();
+    const ctx = timerAudio;
+    ctx.resume?.();
+    for (let i = 0; i < 3; i++) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      const t0 = ctx.currentTime + i * 0.35;
+      o.type = 'sine';
+      o.frequency.value = 880;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(0.35, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.28);
+      o.connect(g).connect(ctx.destination);
+      o.start(t0);
+      o.stop(t0 + 0.3);
+    }
+  } catch { /* браузер без звука */ }
+}
+function onTimerDone(t) {
+  toast(`⏰ Время вышло: ${t.name}`, 'err');
+  navigator.vibrate?.([200, 100, 200, 100, 200]);
+  timerBeep();
+}
+// Браузеры разрешают звук только после касания страницы: «разогреваем» звук при первом нажатии.
+document.addEventListener('pointerdown', () => {
+  if (timerAudio || !timerSoundOn()) return;
+  try { timerAudio = new (window.AudioContext || window.webkitAudioContext)(); } catch { /* нет звука */ }
+}, { once: true });
+
+function renderTimerSound() {
+  const on = timerSoundOn();
+  $('#timer-sound').setAttribute('aria-pressed', String(on));
+  $('#timer-sound').textContent = on ? '🔔 Звук' : '🔕 Без звука';
+}
+$('#timer-sound').addEventListener('click', () => {
+  localStorage.setItem('timerSound', timerSoundOn() ? '0' : '1');
+  renderTimerSound();
+  if (timerSoundOn()) timerBeep();
+});
+renderTimerSound();
+
+$('#timer-presets').replaceChildren(h('span', { class: 'lbl' }, 'Быстро:'), ...[1, 3, 5, 10, 15, 30, 60].map((n) =>
+  h('button', { class: 'btn small', type: 'button', onclick: () => { $('#timer-form').tmin.value = n; $('#timer-form').tmin.focus(); } }, `${n} мин`)));
+
+$('#timer-form').addEventListener('submit', act(async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const minutes = Number(String(f.tmin.value).replace(',', '.'));
+  if (!(minutes > 0)) throw new Error('Укажите время в минутах, например 5 или 0,5');
+  await tm('add', { name: f.tname.value, minutes, start: true });
+  f.tname.value = '';
+  f.tmin.value = '';
+}));
+
 // ---------- Настройки ----------
 
 function openSettings() {
@@ -1105,6 +1249,7 @@ const ACTIONS = {
   marker: { group: 'Twitch', label: 'Поставить маркер', fields: [['text', 'Описание', 'text']] },
   ad: { group: 'Twitch', label: 'Запустить рекламу', fields: [['length', 'Длительность', { 30: '30 с', 60: '1 мин', 90: '1,5 мин', 120: '2 мин', 180: '3 мин' }]] },
   moment: { group: 'Моменты', label: 'Отметить момент', fields: [['text', 'Заметка', 'text'], ['marker', 'Маркер Twitch', { yes: 'Да', no: 'Нет' }], ['replay', 'Сохранить повтор OBS', { no: 'Нет', yes: 'Да' }]] },
+  timer: { group: 'Таймеры', label: 'Таймер', fields: [['name', 'Название таймера', 'timers'], ['op', 'Действие', { start: 'Запустить (нет таймера — создать)', toggle: 'Пауза / продолжить', pause: 'Пауза', restart: 'Заново с начала', reset: 'Сбросить', adjust: 'Добавить минуты' }], ['minutes', 'Минуты (для нового таймера, «Заново» или «Добавить»)', 'number']], defaults: { minutes: 5 } },
   clip: { group: 'Моменты', label: 'Клип Twitch', fields: [['duration', 'Длина, секунд (5–60)', 'number'], ['text', 'Название / заметка', 'text']], defaults: { duration: 30 } },
   delay: { group: 'Прочее', label: 'Пауза', fields: [['ms', 'Миллисекунды', 'number']], defaults: { ms: 1000 } },
 };
@@ -1121,6 +1266,7 @@ function fillDatalists() {
   fillDl('dl-audio', S.inputs.map((i) => i.name));
   fillDl('dl-texts', S.allInputs.filter((i) => isTextKind(i.kind)).map((i) => i.name));
   fillDl('dl-media', S.allInputs.filter((i) => MEDIA_KINDS.includes(i.kind)).map((i) => i.name));
+  fillDl('dl-timers', timersList.map((t) => t.name));
 }
 
 // Состояние раздела кнопок

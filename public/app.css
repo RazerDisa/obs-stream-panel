@@ -464,3 +464,38 @@ dialog h3 { margin: 14px 0 8px; font-size: 13px; color: var(--muted); text-trans
 /* ---------- Приложение для Windows ---------- */
 .row-btns { display: flex; flex-wrap: wrap; gap: 8px; }
 #app-update-status:empty { display: none; }
+
+/* ---------- Таймеры ---------- */
+.timer-form { display: grid; grid-template-columns: 1fr 96px auto; gap: 8px; }
+.timer-form input { min-height: 42px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--card-2); min-width: 0; }
+.timer-min { position: relative; display: block; }
+.timer-min input { width: 100%; padding-right: 38px; }
+.timer-min span { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 13px; pointer-events: none; }
+.timer-presets { margin: 8px 0 4px; }
+.timers { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.timer { background: var(--card-2); border-radius: 12px; padding: 10px 12px; display: grid; gap: 6px; border: 1px solid transparent; min-width: 0; }
+.timer .t-top { display: flex; align-items: center; gap: 10px; }
+.timer .t-name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; border: 0; color: inherit; text-align: left; padding: 0; font-size: 15px; cursor: pointer; }
+.timer .t-name small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+.timer .t-time { font-variant-numeric: tabular-nums; font-size: 30px; font-weight: 700; letter-spacing: .5px; line-height: 1; }
+.timer .t-bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.timer .t-bar i { display: block; height: 100%; background: var(--accent); width: 100%; transition: width .25s linear; }
+.timer .t-btns { display: grid; grid-template-columns: 1.8fr repeat(5, minmax(0, 1fr)); gap: 6px; }
+.timer .t-btns .btn { min-width: 0; padding-inline: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.timer .t-btns .grow { flex: 1; }
+.timer.paused .t-time { color: var(--warn); }
+.timer.idle .t-time { color: var(--muted); }
+.timer.done { border-color: var(--live); animation: timer-flash 1s ease-in-out infinite alternate; }
+.timer.done .t-time { color: var(--live); }
+.timer.done .t-bar i { background: var(--live); }
+@keyframes timer-flash { from { background: var(--card-2); } to { background: #3a1214; } }
+@media (prefers-reduced-motion: reduce) { .timer.done { animation: none; background: #3a1214; } }
+#timer-sound[aria-pressed="false"] { opacity: .55; }
+.timer-presets { display: flex; flex-wrap: wrap; gap: 4px; }
+.timer-presets .btn { min-height: 30px; padding: 2px 9px; font-size: 13px; }
+.timer-presets .lbl { color: var(--muted); font-size: 13px; align-self: center; margin-right: 2px; }
+@media (max-width: 420px) {
+  .timer-form { grid-template-columns: 1fr auto; }
+  .timer-form > input { grid-column: 1 / -1; }
+  .timer .t-time { font-size: 26px; }
+}
