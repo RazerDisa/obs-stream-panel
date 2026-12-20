@@ -250,3 +250,38 @@ test('клипы на потом: по просьбе сохраняет пов�
   assert.equal(r2.clip, null);
   assert.equal(cr.setSettings({ clipDuration: 500 }).clipDuration, 60);
 });
+
+test('длина клипа из фразы стримера', async () => {
+  const { parseClipDuration: p, ClipRequests } = await import('../lib/clip-requests.js');
+  const sec = (t) => p(t)?.seconds ?? null;
+  assert.equal(sec('клип 15 секунд'), 15);
+  assert.equal(sec('Заклипай последние 45!'), 45);
+  assert.equal(sec('клип на минуту'), 60);
+  assert.equal(sec('клип полминуты'), 30);
+  assert.equal(sec('клип сорок пять секунд'), 45);
+  assert.equal(sec('клип последние двадцать пять'), 25);
+  assert.equal(sec('clip 20 seconds'), 20);
+  assert.equal(sec('это в клип'), null, 'длина не названа — из настроек');
+  assert.equal(sec('клип, минуту назад было круто'), null);
+  assert.deepEqual(p('сделай клип 90 сек'), { seconds: 60, asked: 90 }, 'Twitch: не больше 60 с');
+  assert.deepEqual(p('клип 3 секунды'), { seconds: 5, asked: 3 }, 'и не меньше 5 с');
+
+  const made = [];
+  const twitch = {
+    stream: { live: true },
+    publicState: () => ({ loggedIn: true }),
+    action: async (name, prm) => {
+      if (name === 'createClip') { made.push(prm.duration); return { id: 'x', editUrl: '', duration: prm.duration }; }
+      if (name === 'getClip') return { url: 'u' };
+      return null;
+    },
+  };
+  const obs = { connected: true, call: async (req) => (req === 'GetStreamStatus' ? { outputActive: true, outputDuration: 60_000 } : { outputActive: false }) };
+  let t = 0;
+  const cr = new ClipRequests({ obs, twitch, settings: { clip: true, clipDuration: 30 }, now: () => t, pollMs: 1 });
+  const a = await cr.add({ phrase: 'клип 15 секунд' });
+  t += 60_000;
+  await cr.add({ phrase: 'это в клип' });
+  assert.deepEqual(made, [15, 30]);
+  assert.equal(a.askedDuration, 15);
+});

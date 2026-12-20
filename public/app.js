@@ -2433,6 +2433,7 @@ function renderClipRequests() {
       r.recordTime != null && `запись ${fmtTime(r.recordTime)}`,
       clock(r.at),
       r.source === 'chat' ? '💬 из чата' : '🎙 голосом',
+      r.askedDuration && `⏱ ${r.askedDuration} с${r.askedRaw !== r.askedDuration ? ` (просили ${r.askedRaw} с, Twitch: 5–60 с)` : ''}`,
     ].filter(Boolean).join(' · ');
     const c = r.clip;
     const extra = [
