@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Цель — Stream Panel</title>
+<!--
+  Цель или счётчик на экране стрима. В OBS: Источники → + → Браузер → адрес http://localhost:3000/goal.html?name=Сабы
+  Параметры адреса (необязательно):
+    ?name=Сабы — что показывать (без name — все цели и счётчики);
+    ?size=32 — размер текста в пикселях; ?width=600 — ширина полосы цели;
+    ?color=ffffff — цвет текста; ?bar=9147ff — цвет полосы; ?title=0 — без названия.
+-->
+<style>
+  html, body { margin: 0; background: transparent; overflow: hidden; }
+  body {
+    --size: 32px; --bar: #9147ff; --width: 600px;
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    color: var(--color, #fff);
+    text-shadow: 0 2px 6px rgba(0, 0, 0, .75), 0 0 2px rgba(0, 0, 0, .9);
+    padding: 12px;
+  }
+  .list { display: flex; flex-direction: column; gap: calc(var(--size) * .6); align-items: flex-start; }
+  .goal { width: var(--width); max-width: calc(100vw - 24px); }
+  .head { display: flex; justify-content: space-between; gap: 12px; font-size: var(--size); font-weight: 700; line-height: 1.2; margin-bottom: calc(var(--size) * .25); }
+  .head .v { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .track { height: calc(var(--size) * .7); border-radius: 999px; background: rgba(0, 0, 0, .55); border: 2px solid rgba(255, 255, 255, .85); overflow: hidden; box-shadow: 0 2px 8px rgba(0, 0, 0, .5); }
+  .fill { height: 100%; width: 0; background: var(--bar); border-radius: 999px; transition: width .8s cubic-bezier(.2, .8, .2, 1); }
+  .goal.done .fill { background: linear-gradient(90deg, var(--bar), #ffd23f, var(--bar)); background-size: 200% 100%; animation: shine 2s linear infinite; }
+  .counter { font-size: var(--size); font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .counter .n { display: inline-block; }
+  .bump { animation: bump .45s ease-out; }
+  .party { animation: party 1.2s ease-in-out 3; }
+  @keyframes shine { to { background-position: -200% 0; } }
+  @keyframes bump { 40% { transform: scale(1.25); } }
+  @keyframes party { 25% { transform: scale(1.05) rotate(-1deg); } 75% { transform: scale(1.05) rotate(1deg); } }
+</style>
+</head>
+<body>
+<div class="list" id="list"></div>
+<script>
+  const params = new URLSearchParams(location.search);
+  const want = (params.get('name') || '').trim().toLowerCase();
+  const showTitle = params.get('title') !== '0';
+  const css = document.body.style;
+  if (params.get('size')) css.setProperty('--size', `${Math.max(10, Math.min(300, Number(params.get('size')) || 32))}px`);
+  if (params.get('width')) css.setProperty('--width', `${Math.max(100, Math.min(3000, Number(params.get('width')) || 600))}px`);
+  const hex = (k) => (/^[0-9a-f]{3,8}$/i.test(params.get(k) || '') ? `#${params.get(k)}` : null);
+  if (hex('color')) css.setProperty('--color', hex('color'));
+  if (hex('bar')) css.setProperty('--bar', hex('bar'));
+
+  const els = new Map();
+  const fmt = (n) => Number(n).toLocaleString('ru-RU');
+
+  function render(goals) {
+    const list = document.getElementById('list');
+    const shown = goals.filter((g) => !want || g.name.toLowerCase() === want);
+    for (const [id, el] of els) if (!shown.some((g) => g.id === id)) { el.remove(); els.delete(id); }
+    shown.forEach((g, i) => {
+      let el = els.get(g.id);
+      const isGoal = g.kind === 'goal';
+      if (!el || el.dataset.kind !== g.kind) {
+        el?.remove();
+        el = document.createElement('div');
+        el.dataset.kind = g.kind;
+        el.className = isGoal ? 'goal' : 'counter';
+        el.innerHTML = isGoal
+          ? '<div class="head"><span class="t"></span><span class="v"></span></div><div class="track"><div class="fill"></div></div>'
+          : '<span class="t"></span><span class="n"></span>';
+        els.set(g.id, el);
+      }
+      if (list.children[i] !== el) list.insertBefore(el, list.children[i] || null);
+      const prev = el.dataset.value;
+      el.querySelector('.t').textContent = showTitle ? (isGoal ? g.name : `${g.name}: `) : '';
+      if (isGoal) {
+        el.querySelector('.v').textContent = `${fmt(g.value)} / ${fmt(g.target)}`;
+        el.querySelector('.fill').style.width = `${Math.max(0, Math.min(100, (g.value / g.target) * 100))}%`;
+        el.classList.toggle('done', g.value >= g.target);
+      } else {
+        const n = el.querySelector('.n');
+        n.textContent = fmt(g.value);
+        if (prev != null && prev !== String(g.value)) { n.classList.remove('bump'); void n.offsetWidth; n.classList.add('bump'); }
+      }
+      el.dataset.value = String(g.value);
+    });
+  }
+
+  function party(id) {
+    const el = els.get(id);
+    if (!el) return;
+    el.classList.remove('party'); void el.offsetWidth; el.classList.add('party');
+  }
+
+  function connect() {
+    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?role=overlay`);
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      if (m.type === 'goals') render(m.goals || []);
+      else if (m.type === 'goalReached') party(m.goalId);
+    };
+    ws.onclose = () => setTimeout(connect, 2000);
+  }
+  connect();
+</script>
+</body>
+</html>

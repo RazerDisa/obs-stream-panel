@@ -155,3 +155,33 @@ test('страница /tts входит по паролю панели и по�
   assert.ok(!('botToken' in init.settings) || init.settings.botToken === '' || /•/.test(init.settings.botToken), 'токен бота не уходит в браузер');
   ws.close();
 });
+
+test('счётчик меняется кнопкой-макросом, оверлей получает новое значение', async () => {
+  const ws = await login();
+  await ws.rpc({ type: 'goal', op: 'create', params: { name: 'Смерти', kind: 'counter' } });
+  const overlay = await connect('overlay');
+  await overlay.next((m) => m.type === 'goals' && m.goals.some((g) => g.name === 'Смерти'));
+  await ws.rpc({
+    type: 'macrosSave',
+    pages: [{ id: 'p1', name: 'Главная' }],
+    macros: [{ id: 'd1', page: 'p1', name: '+1 смерть', actions: [{ type: 'goal', name: 'смерти', op: 'add', step: 1 }] }],
+  });
+  await ws.rpc({ type: 'macroRun', macroId: 'd1' });
+  const upd = await overlay.next((m) => m.type === 'goals' && m.goals.find((g) => g.name === 'Смерти')?.value === 1);
+  assert.ok(upd);
+  await assert.rejects(ws.rpc({ type: 'goal', op: 'create', params: { name: 'Смерти', kind: 'counter' } }), /уже есть/);
+  overlay.close();
+  ws.close();
+});
+
+test('свои команды и статистика доступны панели', async () => {
+  const ws = await login();
+  await ws.rpc({ type: 'chatbot', op: 'saveCommand', params: { trigger: 'дс', response: 'Discord: x' } });
+  const st = await ws.next((m) => m.type === 'chatbot' && m.chatbot.commands.length === 1);
+  assert.equal(st.chatbot.commands[0].trigger, '!дс');
+  assert.equal(await ws.rpc({ type: 'chatbot', op: 'preview', params: { response: 'Привет, {user}!' } }), 'Привет, Зритель!');
+  const state = await (async () => { const w = await login(); const s = await w.next((m) => m.type === 'state'); w.close(); return s; })();
+  assert.ok(Array.isArray(state.streamStats.sessions));
+  assert.ok(Array.isArray(state.goals));
+  ws.close();
+});

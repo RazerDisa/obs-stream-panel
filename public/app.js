@@ -139,6 +139,12 @@ function onMessage(m) {
       S.moments = m.moments || [];
       if (m.clip) setClipLimits(m.clip);
       setTimers(m.timers || [], m.now);
+      S.goals = m.goals || [];
+      S.chatbot = m.chatbot || { commands: [], timers: [] };
+      S.streamStats = m.streamStats || null;
+      renderGoals();
+      renderChatbot();
+      renderStreamStats();
       renderMoments();
       setObsStatus(m.obs);
       setTwitch(m.twitch);
@@ -152,6 +158,9 @@ function onMessage(m) {
     case 'clipDefault': setClipDuration(m.duration); break;
     case 'macroRun': onMacroRun(m); break;
     case 'timers': setTimers(m.timers, m.now); break;
+    case 'goals': S.goals = m.goals; renderGoals(); break;
+    case 'chatbot': S.chatbot = m.chatbot; renderChatbot(); break;
+    case 'streamStats': S.streamStats = m.stats; renderStreamStats(); break;
     case 'timerDone': onTimerDone(m.timer); break;
     case 'obsStatus': setObsStatus(m); break;
     case 'obsEvent': onObsEvent(m.eventType, m.eventData); break;
@@ -1260,7 +1269,8 @@ const ACTIONS = {
   marker: { group: 'Twitch', label: 'Поставить маркер', fields: [['text', 'Описание', 'text']] },
   ad: { group: 'Twitch', label: 'Запустить рекламу', fields: [['length', 'Длительность', { 30: '30 с', 60: '1 мин', 90: '1,5 мин', 120: '2 мин', 180: '3 мин' }]] },
   moment: { group: 'Моменты', label: 'Отметить момент', fields: [['text', 'Заметка', 'text'], ['marker', 'Маркер Twitch', { yes: 'Да', no: 'Нет' }], ['replay', 'Сохранить повтор OBS', { no: 'Нет', yes: 'Да' }]] },
-  timer: { group: 'Таймеры', label: 'Таймер', fields: [['name', 'Название таймера', 'timers'], ['op', 'Действие', { start: 'Запустить (нет таймера — создать)', toggle: 'Пауза / продолжить', pause: 'Пауза', restart: 'Заново с начала', reset: 'Сбросить', adjust: 'Добавить минуты' }], ['minutes', 'Минуты (для нового таймера, «Заново» или «Добавить»)', 'number']], defaults: { minutes: 5 } },
+  goal: { group: 'Таймеры и цели', label: 'Цель или счётчик', fields: [['name', 'Название цели или счётчика', 'goals'], ['op', 'Действие', { add: 'Прибавить', sub: 'Отнять', set: 'Задать значение', reset: 'Сбросить в 0' }], ['step', 'Сколько прибавить / отнять', 'number'], ['value', 'Значение (для «Задать»)', 'number']], defaults: { op: 'add', step: 1 } },
+  timer: { group: 'Таймеры и цели', label: 'Таймер', fields: [['name', 'Название таймера', 'timers'], ['op', 'Действие', { start: 'Запустить (нет таймера — создать)', toggle: 'Пауза / продолжить', pause: 'Пауза', restart: 'Заново с начала', reset: 'Сбросить', adjust: 'Добавить минуты' }], ['minutes', 'Минуты (для нового таймера, «Заново» или «Добавить»)', 'number']], defaults: { minutes: 5 } },
   clip: { group: 'Моменты', label: 'Клип Twitch', fields: [['duration', 'Длина, секунд (5–60)', 'number'], ['text', 'Название / заметка', 'text']], defaults: { duration: 30 } },
   shoutout: { group: 'Twitch', label: 'Шаут-аут', fields: [['login', 'Ник канала', 'text']] },
   announce: { group: 'Twitch', label: 'Объявление в чат', fields: [['text', 'Текст', 'text'], ['color', 'Цвет', { primary: 'Основной', purple: 'Фиолетовый', blue: 'Синий', green: 'Зелёный', orange: 'Оранжевый' }]] },
@@ -1271,7 +1281,7 @@ const ACTIONS = {
   delay: { group: 'Прочее', label: 'Пауза', fields: [['ms', 'Миллисекунды', 'number']], defaults: { ms: 1000 } },
 };
 
-$('#macro-add-type').replaceChildren(...['OBS', 'Twitch', 'Озвучка', 'Моменты', 'Таймеры', 'Прочее'].map((g) => h('optgroup', { label: g },
+$('#macro-add-type').replaceChildren(...['OBS', 'Twitch', 'Озвучка', 'Моменты', 'Таймеры и цели', 'Прочее'].map((g) => h('optgroup', { label: g },
   Object.entries(ACTIONS).filter(([, a]) => a.group === g).map(([type, a]) => h('option', { value: type }, a.label)))));
 
 function fillDl(id, names) {
@@ -1284,6 +1294,7 @@ function fillDatalists() {
   fillDl('dl-texts', S.allInputs.filter((i) => isTextKind(i.kind)).map((i) => i.name));
   fillDl('dl-media', S.allInputs.filter((i) => MEDIA_KINDS.includes(i.kind)).map((i) => i.name));
   fillDl('dl-timers', timersList.map((t) => t.name));
+  fillDl('dl-goals', (S.goals || []).map((g) => g.name));
 }
 
 // Состояние раздела кнопок
@@ -2349,3 +2360,323 @@ $('#moments-clear').addEventListener('click', act(async () => {
 
 renderAllObs();
 connect();
+
+// ---------- Окно с формой (цели, команды, сообщения) ----------
+
+// fields: [{ name, label, type: 'text'|'number'|'textarea'|'select'|'check', value, options, hint, placeholder }]
+// extra: [{ label, cls, onclick }] — дополнительные кнопки слева (удалить, сбросить)
+function formDialog({ title, fields, extra = [], ok = 'Сохранить' }) {
+  const dlg = $('#dlg-form');
+  $('#form-title').textContent = title;
+  const inputs = {};
+  $('#form-fields').replaceChildren(...fields.map((f) => {
+    let input;
+    if (f.type === 'select') {
+      input = h('select', { name: f.name }, Object.entries(f.options).map(([v, l]) => h('option', { value: v }, l)));
+      input.value = f.value ?? Object.keys(f.options)[0];
+    } else if (f.type === 'textarea') {
+      input = h('textarea', { name: f.name, rows: 3, maxlength: f.max || 450, placeholder: f.placeholder || '' });
+      input.value = f.value ?? '';
+    } else if (f.type === 'check') {
+      input = h('input', { type: 'checkbox', name: f.name, checked: !!f.value });
+      inputs[f.name] = input;
+      return h('label', { class: 'check' }, input, f.label);
+    } else {
+      input = h('input', { name: f.name, type: f.type === 'number' ? 'text' : 'text', inputmode: f.type === 'number' ? 'decimal' : null, value: f.value ?? '', placeholder: f.placeholder || '', maxlength: f.max || 100, autocomplete: 'off' });
+    }
+    inputs[f.name] = input;
+    return h('label', { class: f.hidden ? 'hidden-field' : null, 'data-field': f.name }, f.label, input, f.hint ? h('small', { class: 'hint' }, f.hint) : null);
+  }));
+  $('#form-extra').replaceChildren(...extra.map((b) => h('button', {
+    class: `btn ${b.cls || ''}`, type: 'button',
+    onclick: act(async () => { if (await b.onclick()) dlg.close('extra'); }),
+  }, b.label)));
+  dlg.querySelector('button[value=ok]').textContent = ok;
+  dlg.returnValue = '';
+  dlg.showModal();
+  const values = () => Object.fromEntries(Object.entries(inputs).map(([k, el]) => [k, el.type === 'checkbox' ? el.checked : el.value]));
+  return { dlg, inputs, result: new Promise((resolve) => dlg.addEventListener('close', () => resolve(dlg.returnValue === 'ok' ? values() : null), { once: true })) };
+}
+
+// Повторяет форму, пока сервер не примет данные (ошибку показывает и даёт исправить)
+async function formLoop(opts, save) {
+  let values = null;
+  for (;;) {
+    const f = formDialog({ ...opts, fields: opts.fields.map((x) => (values ? { ...x, value: values[x.name] } : x)) });
+    opts.onOpen?.(f);
+    values = await f.result;
+    if (!values) return false;
+    try { await save(values); return true; } catch (e) { toastErr(e); }
+  }
+}
+
+// ---------- Цели и счётчики ----------
+
+const GOAL_SOURCES = {
+  manual: 'Вручную (кнопками и макросами)',
+  follows: 'Новые фолловеры',
+  subs: 'Новые сабы, продления и подарки',
+  bits: 'Битсы',
+  followers: 'Всего фолловеров на канале',
+  subscribers: 'Всего сабов на канале',
+};
+const GOAL_SHORT = { manual: '', follows: 'фолловы', subs: 'сабы', bits: 'битсы', followers: 'всего фолловеров', subscribers: 'всего сабов' };
+const gl = (op, params) => rpc({ type: 'goal', op, params });
+const fmtNum = (n) => Number(n).toLocaleString('ru-RU');
+
+function renderGoals() {
+  const box = $('#goals');
+  const list = S.goals || [];
+  fillDl('dl-goals', list.map((g) => g.name));
+  if (!list.length) {
+    box.replaceChildren(h('div', { class: 'empty' }, 'Цель: «Сабы 12 из 50» с полосой на экране — считается сама по событиям Twitch. Счётчик: «Смерти: 3», меняется кнопками и макросами.'));
+    return;
+  }
+  box.replaceChildren(...list.map((g) => {
+    const isGoal = g.kind === 'goal';
+    const pct = isGoal && g.target ? Math.max(0, Math.min(100, (g.value / g.target) * 100)) : 0;
+    return h('div', { class: `goal-row${isGoal && g.value >= g.target ? ' done' : ''}` },
+      h('div', { class: 'g-top' },
+        h('button', { class: 'g-name', type: 'button', title: 'Изменить', onclick: () => editGoal(g) },
+          g.name, GOAL_SHORT[g.source] ? h('small', null, GOAL_SHORT[g.source]) : ''),
+        h('b', { class: 'g-val' }, isGoal ? `${fmtNum(g.value)} / ${fmtNum(g.target)}` : fmtNum(g.value))),
+      isGoal ? h('div', { class: 'g-bar' }, h('i', { style: `width:${pct}%` })) : '',
+      h('div', { class: 'g-btns' },
+        h('button', { class: 'btn small', type: 'button', title: 'Отнять 1', onclick: act(() => gl('add', { goalId: g.id, step: -1 })) }, '−1'),
+        h('button', { class: 'btn small grow primary', type: 'button', title: 'Прибавить 1', onclick: act(() => gl('add', { goalId: g.id, step: 1 })) }, '+1'),
+        h('button', { class: 'btn small', type: 'button', title: 'Сбросить в 0', onclick: act(async () => { if (confirm(`Сбросить «${g.name}» в 0?`)) await gl('reset', { goalId: g.id }); }) }, '↺'),
+        h('button', { class: 'btn small', type: 'button', title: 'Адрес для источника «Браузер» в OBS', onclick: act(() => copyGoalUrl(g)) }, 'OBS')));
+  }));
+}
+
+async function copyGoalUrl(g) {
+  const url = `http://localhost:${S.settings.port || location.port || 3000}/goal.html?name=${encodeURIComponent(g.name)}`;
+  await copyText(url);
+  toast('Адрес скопирован. В OBS: Источники → + → Браузер → вставьте адрес (ширина 800, высота 150)', 'ok');
+}
+
+function goalFields(g = {}) {
+  return [
+    { name: 'name', label: 'Название', value: g.name || '', placeholder: 'Сабы до конца стрима', max: 60 },
+    { name: 'kind', label: 'Вид', type: 'select', value: g.kind || 'goal', options: { goal: 'Цель с полосой (12 из 50)', counter: 'Счётчик (Смерти: 3)' } },
+    { name: 'source', label: 'Что считать', type: 'select', value: g.source || 'subs', options: GOAL_SOURCES,
+      hint: '«Всего…» берётся с Twitch и сверяется каждые 10 минут. Остальное считается с момента создания — поправить можно кнопками −1 / +1.' },
+    { name: 'target', label: 'Сколько нужно набрать', type: 'number', value: g.target ?? 50 },
+    { name: 'value', label: 'Сейчас', type: 'number', value: g.value ?? 0 },
+  ];
+}
+
+// «Сколько нужно» нужно только для цели
+function goalFormOpen({ inputs }) {
+  const sync = () => { $('#form-fields [data-field=target]').hidden = inputs.kind.value !== 'goal'; };
+  inputs.kind.addEventListener('change', sync);
+  sync();
+}
+
+$('#goal-add').addEventListener('click', act(() => formLoop(
+  { title: 'Новая цель или счётчик', fields: goalFields(), ok: 'Добавить', onOpen: goalFormOpen },
+  async (v) => {
+    if (v.source === 'followers' || v.source === 'subscribers') v.value = v.value || 0;
+    await gl('create', v);
+  })));
+
+function editGoal(g) {
+  return formLoop({
+    title: g.name,
+    fields: goalFields(g),
+    onOpen: goalFormOpen,
+    extra: [{ label: 'Удалить', cls: 'danger', onclick: async () => { if (!confirm(`Удалить «${g.name}»?`)) return false; await gl('delete', { goalId: g.id }); return true; } }],
+  }, (v) => gl('update', { goalId: g.id, patch: v })).catch(toastErr);
+}
+
+// ---------- Команды чата и сообщения по таймеру ----------
+
+const CMD_ACCESS = { all: 'Все', sub: 'Сабы и выше', vip: 'VIP и выше', mod: 'Только модераторы' };
+const VARS_HINT = 'Переменные: {user} — кто написал, {touser} — ник после команды, {args} — всё после команды, {count} — сколько раз вызвали, {uptime} — сколько идёт стрим, {game}, {title}, {viewers}, {commands} — список команд, {random} — число 1–100, {goal:Название} — значение цели';
+const bot = (op, params) => rpc({ type: 'chatbot', op, params });
+
+function renderChatbot() {
+  const cb = S.chatbot || { commands: [], timers: [] };
+  const cmdBox = $('#commands');
+  cmdBox.replaceChildren(...(cb.commands.length ? cb.commands.map((c) => h('div', { class: `bot-row${c.enabled ? '' : ' off'}` },
+    h('label', { class: 'bot-toggle', title: c.enabled ? 'Включена' : 'Выключена' },
+      h('input', { type: 'checkbox', checked: c.enabled, onchange: act(() => bot('toggleCommand', { commandId: c.id })) }), h('span', { class: 'switch' })),
+    h('button', { class: 'bot-main', type: 'button', title: 'Изменить', onclick: () => editCommand(c) },
+      h('b', null, c.trigger, c.aliases.length ? h('small', null, ` ${c.aliases.join(' ')}`) : ''),
+      h('span', null, c.response)),
+    h('small', { class: 'bot-meta' }, [c.access !== 'all' ? CMD_ACCESS[c.access] : '', c.uses ? `×${c.uses}` : ''].filter(Boolean).join(' · ')))) : [
+    h('div', { class: 'empty' }, 'Например, !дс → «Наш Discord: discord.gg/…». Зритель пишет команду — панель отвечает в чат от вашего аккаунта.'),
+  ]));
+
+  const tBox = $('#tmsgs');
+  tBox.replaceChildren(...(cb.timers.length ? cb.timers.map((t) => h('div', { class: `bot-row${t.enabled ? '' : ' off'}` },
+    h('label', { class: 'bot-toggle', title: t.enabled ? 'Включено' : 'Выключено' },
+      h('input', { type: 'checkbox', checked: t.enabled, onchange: act(() => bot('toggleTimer', { timerId: t.id })) }), h('span', { class: 'switch' })),
+    h('button', { class: 'bot-main', type: 'button', title: 'Изменить', onclick: () => editTimedMessage(t) },
+      h('b', null, `каждые ${t.interval} мин`, h('small', null, `${t.minLines ? ` · если в чате ${t.minLines}+ сообщ.` : ''}${t.onlyLive ? ' · в эфире' : ''}`)),
+      h('span', null, t.text)),
+    h('button', { class: 'btn small', type: 'button', title: 'Отправить сейчас', onclick: act(async () => { await bot('sendTimer', { timerId: t.id }); toast('Отправлено в чат', 'ok'); }) }, '➤'))) : [
+    h('div', { class: 'empty' }, 'Напоминания в чат: соцсети, расписание, правила. Отправляются по очереди, не чаще раза в минуту, и только если чат не молчит.'),
+  ]));
+}
+
+function commandFields(c = {}) {
+  return [
+    { name: 'trigger', label: 'Команда', value: c.trigger || '', placeholder: '!дс', max: 30 },
+    { name: 'aliases', label: 'Другие варианты (через пробел)', value: (c.aliases || []).join(' '), placeholder: '!discord !дискорд', max: 200 },
+    { name: 'response', label: 'Ответ бота', type: 'textarea', value: c.response || '', placeholder: '{user}, наш Discord: discord.gg/…', hint: VARS_HINT },
+    { name: 'access', label: 'Кто может вызывать', type: 'select', value: c.access || 'all', options: CMD_ACCESS },
+    { name: 'cooldown', label: 'Повтор не чаще, чем раз в … секунд', type: 'number', value: c.cooldown ?? 10, hint: 'На модераторов и стримера не действует' },
+  ];
+}
+
+$('#cmd-add').addEventListener('click', act(() => formLoop(
+  { title: 'Новая команда', fields: commandFields(), ok: 'Добавить' },
+  (v) => bot('saveCommand', v))));
+
+function editCommand(c) {
+  return formLoop({
+    title: `Команда ${c.trigger}`,
+    fields: commandFields(c),
+    extra: [{ label: 'Удалить', cls: 'danger', onclick: async () => { if (!confirm(`Удалить команду ${c.trigger}?`)) return false; await bot('deleteCommand', { commandId: c.id }); return true; } }],
+  }, (v) => bot('saveCommand', { ...v, commandId: c.id })).catch(toastErr);
+}
+
+function timedFields(t = {}) {
+  return [
+    { name: 'text', label: 'Сообщение', type: 'textarea', value: t.text || '', placeholder: 'Подписывайтесь на Telegram: t.me/… 💜', hint: VARS_HINT },
+    { name: 'interval', label: 'Каждые … минут', type: 'number', value: t.interval ?? 15 },
+    { name: 'minLines', label: 'Только если с прошлого раза в чате … сообщений', type: 'number', value: t.minLines ?? 5, hint: '0 — отправлять даже в пустой чат' },
+    { name: 'onlyLive', label: 'Только во время эфира', type: 'check', value: t.onlyLive ?? true },
+  ];
+}
+
+$('#tmsg-add').addEventListener('click', act(() => formLoop(
+  { title: 'Сообщение по таймеру', fields: timedFields(), ok: 'Добавить' },
+  (v) => bot('saveTimer', v))));
+
+function editTimedMessage(t) {
+  return formLoop({
+    title: 'Сообщение по таймеру',
+    fields: timedFields(t),
+    extra: [{ label: 'Удалить', cls: 'danger', onclick: async () => { if (!confirm('Удалить это сообщение?')) return false; await bot('deleteTimer', { timerId: t.id }); return true; } }],
+  }, (v) => bot('saveTimer', { ...v, timerId: t.id })).catch(toastErr);
+}
+
+// ---------- Статистика эфиров ----------
+
+const ss = (op, params) => rpc({ type: 'stats', op, params });
+let statsPick = null; // id выбранного эфира
+let statsDetail = null;
+let statsDetailAt = 0;
+// раскрытые списки не сворачиваются, когда статистика обновляется
+const ssOpen = new Set();
+const keepOpen = (key) => ({ open: ssOpen.has(key), ontoggle: (e) => (e.target.open ? ssOpen.add(key) : ssOpen.delete(key)) });
+const plural = (n, one, few, many) => {
+  const a = Math.abs(n) % 100, b = a % 10;
+  return a > 10 && a < 20 ? many : b > 1 && b < 5 ? few : b === 1 ? one : many;
+};
+const fmtDur = (ms) => {
+  const m = Math.round(ms / 60000);
+  return m >= 60 ? `${Math.floor(m / 60)} ч ${m % 60} мин` : `${m} мин`;
+};
+const dayTime = (ts) => new Date(ts).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const followedFor = (from, to) => {
+  if (!from) return '';
+  const d = Math.floor((to - from) / 86400000);
+  return d < 1 ? 'фолловил меньше дня' : d < 60 ? `фолловил ${d} ${plural(d, 'день', 'дня', 'дней')}` : `фолловил ${Math.round(d / 30)} мес.`;
+};
+
+function renderStreamStats() {
+  const st = S.streamStats || { sessions: [], unfollows: [], check: {} };
+  const pick = $('#streamstats-pick');
+  if (!st.sessions.some((s) => s.id === statsPick)) { statsPick = st.sessions[0]?.id || null; statsDetail = null; }
+  pick.hidden = st.sessions.length < 2;
+  pick.replaceChildren(...st.sessions.map((s) => h('option', { value: s.id }, `${s.live ? '● Сейчас' : dayTime(Date.parse(s.startedAt))}${s.game ? ` · ${s.game}` : ''}`)));
+  pick.value = statsPick || '';
+
+  const box = $('#streamstats');
+  const s = st.sessions.find((x) => x.id === statsPick);
+  if (!s) {
+    box.replaceChildren(h('div', { class: 'empty' }, S.twitch?.loggedIn
+      ? 'Статистика появится, когда начнётся эфир: зрители, новые фолловеры и отписки, сабы, битсы, рейды, клипы, активность чата.'
+      : 'Войдите в Twitch — панель будет вести статистику каждого эфира.'));
+  } else {
+    const tiles = [
+      ['Длительность', fmtDur(s.duration)],
+      ['Пик зрителей', fmtNum(s.peak)],
+      ['В среднем', fmtNum(s.avg)],
+      ['Новые фолловеры', `+${s.follows}`],
+      ['Отписались', s.unfollows ? `−${s.unfollows}` : '0', s.unfollows ? 'warn' : ''],
+      ['Сабы', fmtNum(s.subs)],
+      ['Битсы', fmtNum(s.bits)],
+      ['Рейды', fmtNum(s.raids)],
+      ['Клипы', fmtNum(s.clips)],
+      ['Сообщений', fmtNum(s.chatMessages)],
+      ['Писали в чат', fmtNum(s.chatters)],
+    ];
+    const d = statsDetail?.id === s.id ? statsDetail : null;
+    box.replaceChildren(
+      h('p', { class: 'muted ss-title' }, s.live ? h('b', { class: 'ss-live' }, '● в эфире ') : '', s.title || ''),
+      h('div', { class: 'stats' }, tiles.map(([k, v, cls]) => h('div', { class: `stat ${cls || ''}` }, h('small', null, k), h('b', null, v)))),
+      d ? statsLists(d) : h('p', { class: 'muted' }, 'Загрузка подробностей…'));
+    if (!d || (s.live && Date.now() - statsDetailAt > 10_000)) loadStatsDetail(s.id);
+  }
+  renderUnfollows(st);
+}
+
+async function loadStatsDetail(id) {
+  statsDetailAt = Date.now();
+  try {
+    statsDetail = await ss('session', { sessionId: id });
+    if (statsPick === id) renderStreamStats();
+  } catch (e) { toastErr(e); }
+}
+
+function statsLists(d) {
+  const sec = (title, n, items, empty, extra) => h('details', { class: 'ss-list', ...keepOpen(title) },
+    h('summary', null, `${title} `, h('small', null, String(n))),
+    extra || '',
+    items.length ? h('ul', null, items) : h('p', { class: 'muted' }, empty));
+  const time = (at) => h('time', null, clock(at));
+  const user = (x) => (x.login ? h('a', { href: `https://twitch.tv/${x.login}`, target: '_blank', rel: 'noopener' }, x.name || x.login) : (x.name || '—'));
+  const subText = (x) => (x.kind === 'gift' ? `подарил ${x.amount} ${plural(x.amount, 'подписку', 'подписки', 'подписок')}` : x.kind === 'resub' ? `продлил: ${x.months} мес.` : 'новая подписка') + (x.tier && x.tier !== 1 ? ` (тир ${x.tier})` : '');
+  return h('div', { class: 'ss-lists' },
+    sec('Новые фолловеры', d.follows.length, d.follows.slice().reverse().map((x) => h('li', null, time(x.at), user(x))), 'Пока нет'),
+    sec('Отписались', d.unfollows.length, d.unfollows.slice().reverse().map((x) => h('li', null, time(x.at), user(x), h('small', null, followedFor(x.followedAt, x.at)))),
+      'Никто — или проверка ещё не прошла (раз в 30 минут и после эфира)'),
+    sec('Сабы и подарки', d.subs.length, d.subs.slice().reverse().map((x) => h('li', null, time(x.at), user(x), h('small', null, subText(x)))), 'Пока нет'),
+    sec('Битсы и рейды', d.cheers.length + d.raids.length, [
+      ...d.cheers.map((x) => h('li', null, time(x.at), user(x), h('small', null, `${fmtNum(x.amount)} битс`))),
+      ...d.raids.map((x) => h('li', null, time(x.at), user(x), h('small', null, `рейд, ${fmtNum(x.viewers)} ${plural(x.viewers, 'зритель', 'зрителя', 'зрителей')}`))),
+    ].sort((a, b) => a.firstChild.textContent.localeCompare(b.firstChild.textContent)), 'Пока нет'),
+    sec('Клипы', d.clips.length, d.clips.map((c) => h('li', null, time(c.at), h('a', { href: c.url, target: '_blank', rel: 'noopener' }, c.title || 'Клип'), h('small', null, `${c.creator} · ${fmtNum(c.views)} просм.`))),
+      'Клипы подтягиваются после эфира — или нажмите «Обновить»',
+      h('button', { class: 'btn small', type: 'button', onclick: act(async () => { await ss('clips', { sessionId: d.id }); await loadStatsDetail(d.id); }) }, '↻ Обновить')),
+    sec('Самые активные в чате', d.topChatters.length, d.topChatters.map((x, i) => h('li', null, h('time', null, `${i + 1}.`), user(x), h('small', null, `${fmtNum(x.n)} ${plural(x.n, 'сообщение', 'сообщения', 'сообщений')}`))), 'Чат молчал'));
+}
+
+function renderUnfollows(st) {
+  const box = $('#unfollows');
+  const c = st.check || {};
+  const status = c.running ? 'Проверяю список фолловеров…'
+    : c.error ? c.error
+      : c.at ? `Проверено ${dayTime(c.at)} · фолловеров: ${fmtNum(c.total ?? 0)}` : 'Первая проверка — через минуту после входа в Twitch';
+  const list = st.unfollows || [];
+  box.replaceChildren(h('details', { class: 'ss-list ss-unf', ...keepOpen('unfollows') },
+    h('summary', null, 'Все отписки ', h('small', null, String(list.length))),
+    h('p', { class: `muted${c.error ? ' warn-text' : ''}` }, status),
+    h('p', { class: 'hint' }, 'Twitch не сообщает об отписках, поэтому панель раз в 30 минут сравнивает список фолловеров с прошлым. Сюда попадают и те, кого вы заблокировали.'),
+    h('div', { class: 'tw-actions' },
+      h('button', { class: 'btn small', type: 'button', disabled: c.running || !S.twitch?.loggedIn, onclick: act(async () => {
+        const found = await ss('checkFollowers');
+        toast(found.length ? `Отписались: ${found.map((x) => x.name).join(', ')}` : 'Новых отписок нет', 'ok');
+      }) }, '↻ Проверить сейчас'),
+      list.length ? h('button', { class: 'btn small', type: 'button', onclick: act(async () => { if (confirm('Очистить список отписок?')) await ss('clearUnfollows'); }) }, 'Очистить') : ''),
+    list.length ? h('ul', null, list.map((x) => h('li', null,
+      h('time', null, dayTime(x.detectedAt)),
+      h('a', { href: `https://twitch.tv/${x.login}`, target: '_blank', rel: 'noopener' }, x.name || x.login),
+      h('small', null, followedFor(x.followedAt, x.detectedAt))))) : ''));
+}
+
+$('#streamstats-pick').addEventListener('change', (e) => { statsPick = e.target.value; statsDetail = null; renderStreamStats(); });

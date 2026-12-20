@@ -68,6 +68,15 @@
         <div id="moments" class="moments"></div>
       </section>
 
+      <section class="card" data-sec="live" id="streamstats-card">
+        <div class="card-head">
+          <h2>Статистика эфиров</h2>
+          <select id="streamstats-pick" class="pick" aria-label="Эфир"></select>
+        </div>
+        <div id="streamstats"></div>
+        <div id="unfollows"></div>
+      </section>
+
       <section class="card" data-sec="deck">
         <div class="card-head">
           <h2>Кнопки</h2>
@@ -100,6 +109,14 @@
         </form>
         <div class="presets timer-presets" id="timer-presets"></div>
         <div id="timers" class="timers"></div>
+      </section>
+
+      <section class="card" data-sec="deck" id="goals-card">
+        <div class="card-head">
+          <h2>Цели и счётчики</h2>
+          <button id="goal-add" class="btn small primary" type="button">+ Добавить</button>
+        </div>
+        <div id="goals" class="goals"></div>
       </section>
 
       <section class="card" data-sec="audio">
@@ -145,6 +162,19 @@
           <a class="btn small" href="/tts" title="Голоса, алерты с картинками и звуками, награды за баллы, медиатека">⚙ Настроить</a>
         </div>
         <div id="tts"></div>
+      </section>
+
+      <section class="card" data-sec="twitch" id="bot-card">
+        <div class="card-head">
+          <h2>Команды чата</h2>
+          <button id="cmd-add" class="btn small primary" type="button">+ Команда</button>
+        </div>
+        <div id="commands" class="bot-list"></div>
+        <div class="sub-head">
+          <h3>Сообщения по таймеру</h3>
+          <button id="tmsg-add" class="btn small" type="button">+ Сообщение</button>
+        </div>
+        <div id="tmsgs" class="bot-list"></div>
       </section>
 
       <section class="card" data-sec="twitch" id="mod-card">
@@ -314,6 +344,19 @@
   <datalist id="dl-media"></datalist>
   <datalist id="dl-hotkeys"></datalist>
   <datalist id="dl-timers"></datalist>
+  <datalist id="dl-goals"></datalist>
+
+  <dialog id="dlg-form">
+    <form method="dialog" id="form-form">
+      <h2 id="form-title" tabindex="-1" autofocus></h2>
+      <div id="form-fields" class="form-fields"></div>
+      <div class="dlg-actions">
+        <span id="form-extra" class="form-extra"></span>
+        <button value="cancel" class="btn" formnovalidate>Отмена</button>
+        <button value="ok" class="btn primary">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
 
   <div id="toasts" class="toasts"></div>
   <script type="module" src="/app.js"></script>

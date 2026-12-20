@@ -529,3 +529,51 @@ dialog h3 { margin: 14px 0 8px; font-size: 13px; color: var(--muted); text-trans
 a.btn { text-decoration: none; }
 .chat-menu-row .btn { white-space: nowrap; padding: 2px 6px; }
 #tts-card .card-head .btn { white-space: nowrap; }
+
+/* ---------- Цели и счётчики ---------- */
+.goals { display: flex; flex-direction: column; gap: 8px; }
+.goal-row { background: var(--card-2); border-radius: 12px; padding: 10px 12px; display: grid; gap: 6px; min-width: 0; }
+.goal-row .g-top { display: flex; align-items: baseline; gap: 10px; }
+.goal-row .g-name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; border: 0; color: inherit; text-align: left; padding: 0; font-size: 15px; cursor: pointer; }
+.goal-row .g-name small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+.goal-row .g-val { font-size: 22px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.goal-row .g-bar { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.goal-row .g-bar i { display: block; height: 100%; background: var(--accent); border-radius: 99px; transition: width .4s; }
+.goal-row.done .g-bar i { background: var(--ok); }
+.goal-row .g-btns { display: flex; gap: 6px; }
+.goal-row .g-btns .grow { flex: 1; }
+
+/* ---------- Команды чата ---------- */
+.bot-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
+.bot-row { display: flex; align-items: center; gap: 10px; background: var(--card-2); border-radius: 10px; padding: 6px 10px; min-width: 0; }
+.bot-row.off .bot-main { opacity: .5; }
+.bot-toggle { display: flex; flex: none; cursor: pointer; }
+.bot-toggle input { position: absolute; opacity: 0; pointer-events: none; }
+.bot-main { flex: 1; min-width: 0; display: grid; gap: 2px; background: none; border: 0; color: inherit; text-align: left; padding: 2px 0; cursor: pointer; font-size: 14px; }
+.bot-main b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bot-main b small { color: var(--muted); font-weight: 400; }
+.bot-main span { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bot-meta { flex: none; color: var(--muted); font-size: 12px; }
+.form-fields { display: grid; gap: 10px; margin-bottom: 14px; }
+.form-fields textarea, .form-fields select { width: 100%; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--card-2); color: var(--text); font: inherit; min-height: 42px; }
+.form-fields textarea { resize: vertical; }
+.form-fields .hint { font-size: 12px; }
+.form-fields [hidden] { display: none; }
+.form-extra { margin-right: auto; display: flex; gap: 8px; }
+
+/* ---------- Статистика эфиров ---------- */
+#streamstats-pick { max-width: 60%; min-height: 34px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card-2); color: var(--text); }
+.ss-title { margin: 0 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-live { color: #ff6b66; }
+.ss-lists { margin-top: 10px; display: grid; gap: 4px; }
+.ss-list { background: var(--card-2); border-radius: 10px; padding: 6px 10px; }
+.ss-list summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 2px 0; }
+.ss-list summary small { color: var(--muted); font-weight: 400; margin-left: 4px; }
+.ss-list ul { list-style: none; margin: 6px 0 2px; padding: 0; display: grid; gap: 4px; max-height: 260px; overflow: auto; }
+.ss-list li { display: flex; gap: 8px; align-items: baseline; font-size: 14px; min-width: 0; }
+.ss-list li time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; flex: none; min-width: 38px; }
+.ss-list li a { color: var(--accent-2, #bf94ff); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-list li small { color: var(--muted); margin-left: auto; text-align: right; flex: none; }
+.ss-list p { margin: 6px 0; }
+.ss-unf { margin-top: 10px; }
+.warn-text { color: var(--warn); }
