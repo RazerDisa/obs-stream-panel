@@ -202,3 +202,51 @@ test('клипы на потом: маркер, ссылка на VOD, без д
   assert.equal(off.streamTime, null);
   assert.equal(calls.length, 0);
 });
+
+test('клипы на потом: по просьбе сохраняет повтор OBS и делает клип Twitch, если включено', async () => {
+  const { ClipRequests, DEFAULTS: CR } = await import('../lib/clip-requests.js');
+  assert.deepEqual([CR.replay, CR.clip], [false, false], 'по умолчанию только маркер');
+  const obsCalls = [];
+  const obs = {
+    connected: true,
+    call: async (req) => {
+      obsCalls.push(req);
+      if (req === 'GetStreamStatus') return { outputActive: true, outputDuration: 600_000 };
+      if (req === 'GetReplayBufferStatus') return { outputActive: true };
+      return { outputActive: false };
+    },
+  };
+  const twCalls = [];
+  const twitch = {
+    stream: { live: true },
+    publicState: () => ({ loggedIn: true }),
+    action: async (name, p) => {
+      twCalls.push([name, p]);
+      if (name === 'createClip') return { id: 'clip1', editUrl: 'https://clips.twitch.tv/clip1/edit', duration: p.duration };
+      if (name === 'getClip') return { url: 'https://clips.twitch.tv/clip1' };
+      if (name === 'marker') return { position_seconds: 600 };
+      return null;
+    },
+  };
+  const cr = new ClipRequests({ obs, twitch, settings: { replay: true, clip: true, clipDuration: 45 }, pollMs: 5 });
+  const r = await cr.add({ phrase: 'это в клип' });
+  assert.ok(obsCalls.includes('SaveReplayBuffer'));
+  assert.equal(r.replaySaved, true);
+  assert.deepEqual(twCalls.find(([n]) => n === 'createClip')[1], { duration: 45 });
+  assert.equal(r.clip.status, 'processing');
+  await new Promise((res) => setTimeout(res, 50));
+  assert.equal(r.clip.status, 'ready');
+  assert.equal(r.clip.url, 'https://clips.twitch.tv/clip1');
+  assert.equal(r.done, true, 'готовый клип — просьба выполнена');
+
+  // выключено — ничего лишнего
+  cr.setSettings({ replay: false, clip: false });
+  obsCalls.length = 0;
+  twCalls.length = 0;
+  cr.list.length = 0;
+  const r2 = await cr.add({ phrase: 'клип' });
+  assert.equal(obsCalls.includes('SaveReplayBuffer'), false);
+  assert.equal(twCalls.some(([n]) => n === 'createClip'), false);
+  assert.equal(r2.clip, null);
+  assert.equal(cr.setSettings({ clipDuration: 500 }).clipDuration, 60);
+});

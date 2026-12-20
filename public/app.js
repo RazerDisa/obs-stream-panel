@@ -138,6 +138,7 @@ function onMessage(m) {
       S.tts = m.tts || null;
       S.moments = m.moments || [];
       S.clipRequests = m.clipRequests || [];
+      if (m.clipRequestsSettings) setCreqSettings(m.clipRequestsSettings);
       renderClipRequests();
       if (m.highlights) { S.hl = m.highlights.settings; renderHighlights(); renderHlStatus(m.highlights.status); }
       if (m.clip) setClipLimits(m.clip);
@@ -161,6 +162,7 @@ function onMessage(m) {
     case 'highlights': S.hl = m.settings; renderHighlights(); renderHlStatus(m.status); break;
     case 'highlightsStatus': renderHlStatus(m.status); break;
     case 'clipRequests': S.clipRequests = m.list; renderClipRequests(); break;
+    case 'clipRequestsSettings': setCreqSettings(m.settings); break;
     case 'clipDefault': setClipDuration(m.duration); break;
     case 'macroRun': onMacroRun(m); break;
     case 'timers': setTimers(m.timers, m.now); break;
@@ -2432,8 +2434,13 @@ function renderClipRequests() {
       clock(r.at),
       r.source === 'chat' ? '💬 из чата' : '🎙 голосом',
     ].filter(Boolean).join(' · ');
+    const c = r.clip;
     const extra = [
-      r.vodUrl && h('a', { href: r.vodUrl, target: '_blank', rel: 'noopener', title: 'Откроется запись за 30 секунд до просьбы — нажмите «Клип» в плеере Twitch' }, '▶ Открыть VOD и сделать клип'),
+      c?.status === 'processing' && h('span', null, `🎬 Клип${c.duration ? ` ${c.duration} с` : ''} обрабатывается…`),
+      c?.status === 'ready' && h('a', { href: c.url, target: '_blank', rel: 'noopener' }, `🎬 Открыть клип${c.duration ? ` (${c.duration} с)` : ''}`),
+      c?.status === 'ready' && h('a', { href: c.editUrl, target: '_blank', rel: 'noopener' }, 'Обрезать / название'),
+      r.replaySaved && h('span', null, '💾 Повтор сохранён'),
+      c?.status !== 'ready' && r.vodUrl && h('a', { href: r.vodUrl, target: '_blank', rel: 'noopener', title: 'Откроется запись за 30 секунд до просьбы — нажмите «Клип» в плеере Twitch' }, '▶ Открыть VOD и сделать клип'),
       ...(r.warnings || []).map((w) => h('span', { class: 'warn' }, w)),
     ].filter(Boolean);
     out.push(h('div', { class: `moment creq-item${r.done ? ' done' : ''}`, 'data-req': r.requestId },
@@ -2476,6 +2483,28 @@ function renderClipTimeline() {
     h('span', { class: 'lbl' }, '0:00'),
     h('span', { class: 'lbl end' }, fmtTime(total / 1.02)));
 }
+
+// Что делать по просьбе стримера: отдельно от автомоментов
+function setCreqSettings(s) {
+  S.creq = s;
+  $('#creq-replay').checked = s.replay;
+  $('#creq-clip').checked = s.clip;
+  $('#creq-len-wrap').hidden = !s.clip;
+  if (document.activeElement !== $('#creq-cliplen')) $('#creq-cliplen').value = s.clipDuration;
+}
+const saveCreq = (patch) => rpc({ type: 'clipRequestsSettings', settings: patch }).catch(toastErr);
+$('#creq-replay').addEventListener('change', (e) => {
+  if (e.target.checked) toast('Повтор сохранится, только если в OBS запущен буфер повтора', 'ok');
+  saveCreq({ replay: e.target.checked });
+});
+$('#creq-clip').addEventListener('change', (e) => {
+  if (e.target.checked && !confirm('По вашей просьбе «клип» панель сразу создаст клип Twitch. Клипы видны всем на канале, и панель не может их удалить — только вы вручную на Twitch. Включить?')) {
+    e.target.checked = false;
+    return;
+  }
+  saveCreq({ clip: e.target.checked });
+});
+$('#creq-cliplen').addEventListener('change', (e) => saveCreq({ clipDuration: Number(e.target.value) }));
 
 $('#creq-add').addEventListener('click', act(async () => {
   const r = await rpc({ type: 'clipRequest', params: { phrase: '', source: 'voice', force: true } });

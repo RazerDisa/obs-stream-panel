@@ -104,6 +104,13 @@
             <label class="switch-label"><input type="checkbox" id="creq-listen"><span class="switch"></span>🎙 Слушать голос стримера</label>
             <span id="creq-voice-st" class="creq-st"></span>
           </div>
+          <div class="creq-modes" title="Что делать, когда стример просит клип. Маркер на таймлайне VOD ставится всегда">
+            <span class="lbl">Когда прошу клип:</span>
+            <label><input type="checkbox" checked disabled>📍 Маркер</label>
+            <label><input type="checkbox" id="creq-replay">💾 Повтор OBS</label>
+            <label><input type="checkbox" id="creq-clip">🎬 Клип Twitch</label>
+            <label class="creq-len" id="creq-len-wrap" hidden>последние <input type="number" id="creq-cliplen" min="5" max="60"> с</label>
+          </div>
           <div class="creq-timeline" id="creq-timeline" hidden></div>
           <div id="creq-list" class="moments"></div>
         </div>
