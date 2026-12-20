@@ -57,6 +57,41 @@
             <label><input type="checkbox" id="opt-replay">Сохранять повтор OBS</label>
           </div>
         </div>
+        <div class="hl" id="hl">
+          <div class="hl-head">
+            <label class="switch-label"><input type="checkbox" id="hl-on"><span class="switch"></span><b>🤖 Автомоменты</b></label>
+            <button id="hl-test" class="btn small" title="Создать пробный автомомент прямо сейчас">Проверить</button>
+          </div>
+          <div class="hl-meter" title="Насколько момент сейчас яркий. Черта — порог: выше неё анализатор отметит момент">
+            <div class="hl-bar"><i id="hl-fill"></i><b id="hl-thr"></b></div>
+            <span id="hl-reason" class="hl-reason">Ждём эфира</span>
+          </div>
+          <div class="hl-modes">
+            <label><input type="checkbox" id="hl-marker">📍 Отметка и маркер</label>
+            <label><input type="checkbox" id="hl-replay">💾 Повтор OBS</label>
+            <label><input type="checkbox" id="hl-clip">🎬 Клип Twitch</label>
+          </div>
+          <details id="hl-more">
+            <summary>Настройки анализатора</summary>
+            <div class="hl-set">
+              <label class="hl-sens"><span>Чувствительность <output id="hl-sens-val">5</output></span>
+                <input type="range" id="hl-sens" min="1" max="10" step="1" aria-label="Чувствительность">
+                <span class="hint"><span>реже, только самое яркое</span><span>чаще</span></span>
+              </label>
+              <div class="hl-nums">
+                <label>Пауза между моментами, с<input type="number" id="hl-cooldown" min="20" max="3600"></label>
+                <label>Максимум за эфир<input type="number" id="hl-max" min="1" max="500"></label>
+                <label>Длина автоклипа, с<input type="number" id="hl-cliplen" min="5" max="60"></label>
+              </div>
+              <div class="hl-kinds" id="hl-kinds"></div>
+              <label class="hl-mic">Микрофон в OBS
+                <select id="hl-mic"></select>
+              </label>
+              <label class="check"><input type="checkbox" id="hl-usemic">Учитывать громкость (крик, смех стримера)</label>
+              <div class="hl-words" id="hl-words"></div>
+            </div>
+          </details>
+        </div>
         <div class="sub-head">
           <h3 id="moments-count">Отметки</h3>
           <div class="moment-tools">

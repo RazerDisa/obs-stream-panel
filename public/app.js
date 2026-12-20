@@ -137,6 +137,7 @@ function onMessage(m) {
       S.macroStates = m.macroStates || {};
       S.tts = m.tts || null;
       S.moments = m.moments || [];
+      if (m.highlights) { S.hl = m.highlights.settings; renderHighlights(); renderHlStatus(m.highlights.status); }
       if (m.clip) setClipLimits(m.clip);
       setTimers(m.timers || [], m.now);
       S.goals = m.goals || [];
@@ -155,6 +156,8 @@ function onMessage(m) {
     case 'macros': S.macros = m.macros; S.pages = m.pages || S.pages; renderDeck(); break;
     case 'macroStates': updateMacroStates(m.states); break;
     case 'moments': S.moments = m.moments; renderMoments(); break;
+    case 'highlights': S.hl = m.settings; renderHighlights(); renderHlStatus(m.status); break;
+    case 'highlightsStatus': renderHlStatus(m.status); break;
     case 'clipDefault': setClipDuration(m.duration); break;
     case 'macroRun': onMacroRun(m); break;
     case 'timers': setTimers(m.timers, m.now); break;
@@ -295,6 +298,7 @@ async function loadInputs() {
   }));
   S.inputs = res.filter(Boolean);
   renderMixer();
+  renderHlMic();
 }
 
 async function loadOutputs() {
@@ -2293,6 +2297,7 @@ function renderMoments() {
       c?.status === 'processing' && h('span', null, `🎬 Клип${c.duration ? ` ${c.duration} с` : ''} обрабатывается…`),
       c?.status === 'ready' && h('a', { href: c.url, target: '_blank', rel: 'noopener' }, `🎬 Открыть клип${c.duration ? ` (${c.duration} с)` : ''}`),
       c?.status === 'ready' && h('a', { href: c.editUrl, target: '_blank', rel: 'noopener' }, 'Обрезать / название'),
+      m.auto && h('span', { class: 'auto', title: `Оценка ${m.auto.score} из 100` }, `🤖 ${m.auto.reason || 'автомомент'}`),
       m.replaySaved && h('span', null, '💾 Повтор сохранён'),
       ...(m.warnings || []).map((w) => h('span', { class: 'warn' }, w)),
     ].filter(Boolean);
@@ -2308,6 +2313,94 @@ function renderMoments() {
   }
   box.replaceChildren(...out);
 }
+
+// ---------- Анализатор: автомоменты ----------
+
+const HL_KINDS = {
+  funny: '😂 Смешное', epic: '🔥 Эпичное', scary: '😱 Неожиданное', sad: '😢 Грустное',
+  hype: '💬 Всплеск чата', loud: '🎙 Громкий голос', event: '🎉 Рейды, сабы, биты',
+};
+const HL_WORDS = { funny: '😂 Смешное', epic: '🔥 Эпичное', scary: '😱 Неожиданное', sad: '😢 Грустное', clip: '🎬 Просьба клипа' };
+S.hl = null;
+
+const saveHl = (patch) => rpc({ type: 'highlightsSettings', settings: patch }).catch(toastErr);
+
+function renderHighlights() {
+  const s = S.hl;
+  if (!s) return;
+  const focused = (el) => document.activeElement === el;
+  $('#hl').classList.toggle('off', !s.enabled);
+  $('#hl-on').checked = s.enabled;
+  $('#hl-marker').checked = s.marker;
+  $('#hl-replay').checked = s.replay;
+  $('#hl-clip').checked = s.clip;
+  if (!focused($('#hl-sens'))) $('#hl-sens').value = s.sensitivity;
+  $('#hl-sens-val').textContent = s.sensitivity;
+  for (const [id, key] of [['#hl-cooldown', 'cooldown'], ['#hl-max', 'maxPerStream'], ['#hl-cliplen', 'clipDuration']]) {
+    if (!focused($(id))) $(id).value = s[key];
+  }
+  $('#hl-usemic').checked = s.useMic;
+  $('#hl-kinds').replaceChildren(...Object.entries(HL_KINDS).map(([k, title]) => h('label', null,
+    h('input', { type: 'checkbox', checked: !!s.kinds[k], onchange: (e) => saveHl({ kinds: { [k]: e.target.checked } }) }), title)));
+  renderHlMic();
+  const words = $('#hl-words');
+  if (!words.contains(document.activeElement)) {
+    words.replaceChildren(h('div', null, 'Свои слова и смайлы канала, через запятую:'),
+      ...Object.entries(HL_WORDS).map(([k, title]) => h('label', null, title,
+        h('input', { value: (s.words[k] || []).join(', '), placeholder: k === 'clip' ? 'например: клипаем, в клип' : 'например: эмоут канала', onchange: (e) => saveHl({ words: { [k]: e.target.value } }) }))));
+  }
+}
+
+const focusedEl = (el) => document.activeElement === el;
+
+function renderHlMic() {
+  const sel = $('#hl-mic');
+  if (!S.hl || focusedEl(sel)) return;
+  const names = (S.inputs || []).map((i) => i.name);
+  if (S.hl.mic && !names.includes(S.hl.mic)) names.unshift(S.hl.mic);
+  sel.replaceChildren(h('option', { value: '' }, 'Найти по названию (Mic, Микрофон…)'), ...names.map((n) => h('option', { value: n }, n)));
+  sel.value = S.hl.mic;
+}
+function renderHlStatus(st) {
+  if (!st) return;
+  const thr = st.threshold ?? 58;
+  const fill = $('#hl-fill');
+  fill.style.width = `${Math.min(100, st.score || 0)}%`;
+  fill.classList.toggle('hot', (st.score || 0) >= thr);
+  $('#hl-thr').style.left = `${thr}%`;
+  let text;
+  if (!st.enabled) text = 'Анализатор выключен';
+  else if (!st.live) text = 'Ждём эфира — анализ идёт только во время стрима';
+  else text = st.reason ? `${st.score}/100 · ${st.reason}` : 'Спокойно';
+  if (st.enabled && st.live && st.count) text += ` · автомоментов за эфир: ${st.count}`;
+  $('#hl-reason').textContent = text;
+}
+
+$('#hl-on').addEventListener('change', (e) => saveHl({ enabled: e.target.checked }));
+$('#hl-marker').addEventListener('change', (e) => saveHl({ marker: e.target.checked }));
+$('#hl-replay').addEventListener('change', (e) => {
+  if (e.target.checked) toast('Повтор сохранится, только если в OBS запущен буфер повтора', 'ok');
+  saveHl({ replay: e.target.checked });
+});
+$('#hl-clip').addEventListener('change', (e) => {
+  if (e.target.checked && !confirm('Автоклипы Twitch видны всем на вашем канале, и панель не может их удалить — только вы вручную на Twitch. Включить?')) {
+    e.target.checked = false;
+    return;
+  }
+  saveHl({ clip: e.target.checked });
+});
+$('#hl-sens').addEventListener('input', (e) => { $('#hl-sens-val').textContent = e.target.value; });
+$('#hl-sens').addEventListener('change', (e) => saveHl({ sensitivity: Number(e.target.value) }));
+$('#hl-cooldown').addEventListener('change', (e) => saveHl({ cooldown: Number(e.target.value) }));
+$('#hl-max').addEventListener('change', (e) => saveHl({ maxPerStream: Number(e.target.value) }));
+$('#hl-cliplen').addEventListener('change', (e) => saveHl({ clipDuration: Number(e.target.value) }));
+$('#hl-mic').addEventListener('change', (e) => saveHl({ mic: e.target.value }));
+$('#hl-mic').addEventListener('focus', renderHlMic);
+$('#hl-usemic').addEventListener('change', (e) => saveHl({ useMic: e.target.checked }));
+$('#hl-test').addEventListener('click', act(async () => {
+  await rpc({ type: 'highlightsTest' });
+  toast('Пробный автомомент добавлен в список', 'ok');
+}));
 
 function momentsText() {
   const lines = [];

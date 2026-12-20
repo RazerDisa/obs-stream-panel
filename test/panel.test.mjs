@@ -185,3 +185,26 @@ test('свои команды и статистика доступны пане�
   assert.ok(Array.isArray(state.goals));
   ws.close();
 });
+
+test('анализатор стрима: настройки по умолчанию, сохранение и пробный автомомент', async () => {
+  const ws = await login();
+  const st = await ws.next((m) => m.type === 'state');
+  assert.equal(st.highlights.settings.marker, true, 'по умолчанию — только отметки');
+  assert.equal(st.highlights.settings.replay, false);
+  assert.equal(st.highlights.settings.clip, false);
+
+  await ws.rpc({ type: 'highlightsSettings', settings: { sensitivity: 8, clip: true, words: { funny: 'razerLol' } } });
+  const upd = await ws.next((m) => m.type === 'highlights');
+  assert.equal(upd.settings.sensitivity, 8);
+  assert.equal(upd.settings.clip, true);
+  const saved = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')).highlights;
+  assert.deepEqual(saved.words.funny, ['razerlol'], 'настройки сохранены в config.json');
+  await ws.rpc({ type: 'highlightsSettings', settings: { clip: false } });
+
+  await ws.rpc({ type: 'highlightsTest' });
+  const mm = await ws.next((m) => m.type === 'moments' && m.moments.some((x) => x.auto));
+  const auto = mm.moments.find((x) => x.auto);
+  assert.equal(auto.auto.kind, 'test');
+  assert.match(auto.note, /Проверка анализатора/);
+  ws.close();
+});

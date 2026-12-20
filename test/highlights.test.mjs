@@ -1,0 +1,157 @@
+// Анализатор стрима: реакции чата, всплески, громкость, события и выбор лучших моментов.
+// Время подменено, таймер не нужен: tick() вызывается из теста.
+import test from 'node:test';
+import assert from 'node:assert';
+import { Highlights, reactions, sanitizeSettings, threshold, DEFAULTS } from '../lib/highlights.js';
+
+function rig(settings = {}, { live = true } = {}) {
+  const clock = { t: 1_000_000_000_000, live };
+  const fired = [];
+  const hl = new Highlights({
+    settings,
+    now: () => clock.t,
+    isLive: () => clock.live,
+    fire: (x) => { fired.push(x); },
+  });
+  hl.stop(); // тикаем вручную
+  const step = (sec = 1) => { for (let i = 0; i < sec; i++) { clock.t += 1000; hl.tick(); } };
+  // спокойный чат: одно сообщение раз в 6 с
+  const calm = (sec) => {
+    for (let i = 0; i < sec; i++) {
+      if (i % 6 === 0) hl.onChat({ login: `u${i % 5}`, text: 'привет всем' });
+      step();
+    }
+  };
+  const burst = (text, n, prefix = 'v') => { for (let i = 0; i < n; i++) hl.onChat({ login: `${prefix}${i}`, text }); };
+  return { hl, clock, fired, step, calm, burst };
+}
+
+test('реакции: смех, восторг, испуг, грусть, просьба клипа и свои слова', () => {
+  assert.deepEqual(reactions('АХАХАХАХ'), ['funny']);
+  assert.deepEqual(reactions('ору'), ['funny']);
+  assert.deepEqual(reactions('это KEKW вообще'), ['funny']);
+  assert.deepEqual(reactions('ВАААУ'), ['epic']);
+  assert.deepEqual(reactions('Pog'), ['epic']);
+  assert.deepEqual(reactions('аааааа'), ['scary']);
+  assert.deepEqual(reactions('нееееет'), ['sad']);
+  assert.ok(reactions('клип!').includes('clip'));
+  assert.deepEqual(reactions('обычное сообщение про игру'), []);
+  const words = sanitizeSettings({ words: { funny: 'razerLol, РЖАКА2' } }).words;
+  assert.deepEqual(words.funny, ['razerlol', 'ржака2']);
+  assert.deepEqual(reactions('razerLol razerLol', words), ['funny']);
+});
+
+test('настройки: по умолчанию только отметки, значения ограничены', () => {
+  assert.equal(DEFAULTS.marker, true);
+  assert.equal(DEFAULTS.replay, false);
+  assert.equal(DEFAULTS.clip, false);
+  const s = sanitizeSettings({ sensitivity: 99, cooldown: 1, clipDuration: 500, replay: true, kinds: { sad: false, bogus: true }, clip: 'yes' });
+  assert.equal(s.sensitivity, 10);
+  assert.equal(s.cooldown, 20);
+  assert.equal(s.clipDuration, 60);
+  assert.equal(s.replay, true);
+  assert.equal(s.clip, false, 'не булево значение игнорируется');
+  assert.equal(s.kinds.sad, false);
+  assert.equal('bogus' in s.kinds, false);
+  assert.ok(threshold(1) > threshold(5) && threshold(5) > threshold(10));
+});
+
+test('спокойный чат не даёт моментов, взрыв смеха — даёт, с поправкой назад', () => {
+  const { hl, fired, step, calm, burst } = rig();
+  calm(300);
+  assert.equal(fired.length, 0);
+  assert.ok(hl.status().score < threshold(5));
+
+  burst('АХАХАХАХА', 8);
+  step(1);
+  assert.equal(fired.length, 0, 'ждём, пока реакция наберёт силу');
+  burst('KEKW', 4, 'w');
+  step(4);
+  assert.equal(fired.length, 1);
+  const f = fired[0];
+  assert.equal(f.kind, 'funny');
+  assert.ok(f.score >= threshold(5));
+  assert.match(f.reason, /смех/);
+  assert.ok(f.rewind >= 8, 'момент случился раньше, чем отреагировал чат');
+});
+
+test('пауза между моментами и лимит за эфир', () => {
+  const { fired, step, calm, burst } = rig({ cooldown: 60, maxPerStream: 2 });
+  calm(300);
+  burst('ахахах', 10);
+  step(5);
+  assert.equal(fired.length, 1);
+  burst('ахахах', 10, 'x');
+  step(5);
+  assert.equal(fired.length, 1, 'пауза ещё не прошла');
+  step(60);
+  burst('вау', 10, 'y');
+  step(5);
+  assert.equal(fired.length, 2);
+  step(90);
+  burst('ахахах', 10, 'z');
+  step(5);
+  assert.equal(fired.length, 2, 'лимит за эфир');
+});
+
+test('без эфира, с выключенным анализатором или видом момента — тихо', () => {
+  const off = rig({}, { live: false });
+  off.calm(300);
+  off.burst('ахахах', 10);
+  off.step(5);
+  assert.equal(off.fired.length, 0, 'вне эфира не анализируем');
+  assert.equal(off.hl.status().live, false);
+
+  const disabled = rig({ enabled: false });
+  disabled.calm(300);
+  disabled.burst('ахахах', 10);
+  disabled.step(5);
+  assert.equal(disabled.fired.length, 0);
+
+  const noFunny = rig({ kinds: { funny: false } });
+  noFunny.calm(300);
+  noFunny.burst('ахахах', 10);
+  noFunny.step(5);
+  assert.equal(noFunny.fired.length, 0, 'смешные моменты отключены');
+});
+
+test('новый эфир обнуляет счёт автомоментов', () => {
+  const r = rig({ maxPerStream: 1 });
+  r.calm(300);
+  r.burst('ахахах', 10);
+  r.step(5);
+  assert.equal(r.fired.length, 1);
+  r.clock.live = false;
+  r.step(200);
+  r.clock.live = true;
+  r.calm(300);
+  r.burst('ахахах', 10, 'n');
+  r.step(5);
+  assert.equal(r.fired.length, 2);
+});
+
+test('крик в микрофон и большой рейд', () => {
+  const r = rig({ sensitivity: 10 });
+  const meters = (peak) => [{ inputName: 'Микрофон', inputLevelsMul: [[peak, peak, peak]] }, { inputName: 'Музыка', inputLevelsMul: [[1, 1, 1]] }];
+  for (let i = 0; i < 150; i++) { r.hl.onMeters(meters(0.03)); r.step(); } // ≈ −30 дБ
+  assert.equal(r.fired.length, 0);
+  r.hl.onMeters(meters(0.9)); // ≈ −1 дБ
+  assert.ok(r.hl.evaluate().parts.micPts > 0, 'громкость учтена');
+  assert.match(r.hl.evaluate().reason, /голос громче/);
+
+  const e = rig();
+  e.calm(300);
+  e.hl.onEvent({ kind: 'raid', user: 'Друг', amount: 120 });
+  e.hl.onEvent({ kind: 'gift', user: 'Щедрый', amount: 10 });
+  e.step(5);
+  assert.equal(e.fired.length, 1);
+  assert.equal(e.fired[0].kind, 'event');
+  assert.match(e.fired[0].reason, /рейд от Друг/);
+});
+
+test('кнопка «Проверить» создаёт момент сразу', async () => {
+  const { hl, fired } = rig({}, { live: false });
+  await hl.test();
+  assert.equal(fired.length, 1);
+  assert.equal(fired[0].kind, 'test');
+});
