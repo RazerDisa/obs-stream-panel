@@ -208,3 +208,31 @@ test('анализатор стрима: настройки по умолчан�
   assert.match(auto.note, /Проверка анализатора/);
   ws.close();
 });
+
+test('клипы на потом: голос, чат стримера, «готово»; зрители и ответы панели не считаются', async () => {
+  const ws = await login();
+  await ws.next((m) => m.type === 'state');
+  const tw = panel.twitch;
+  const was = tw.user;
+  tw.user = { id: 'me1', login: 'streamer' };
+
+  assert.equal(await ws.rpc({ type: 'clipRequest', params: { phrase: 'какая погода', source: 'voice' } }), null, 'обычная речь не отмечается');
+  const r = await ws.rpc({ type: 'clipRequest', params: { phrase: 'Заклипайте это', source: 'voice' } });
+  assert.equal(r.source, 'voice');
+  await ws.next((m) => m.type === 'clipRequests' && m.list.length === 1);
+
+  tw.emit('chat', { userId: 'viewer', login: 'v', text: 'клип!', badges: [] });
+  tw.emit('chat', { userId: 'me1', login: 'streamer', text: 'клип', badges: [], fromPanel: true });
+  panel.clipRequests.list[0].at -= 60_000; // прошло время после первой просьбы
+  tw.emit('chat', { userId: 'me1', login: 'streamer', text: 'это в клип', badges: [] });
+  const two = await ws.next((m) => m.type === 'clipRequests' && m.list.length === 2);
+  assert.equal(two.list[0].source, 'chat');
+  assert.equal(two.list[0].phrase, 'это в клип');
+
+  await ws.rpc({ type: 'clipRequestDone', requestId: r.requestId, done: true });
+  await ws.rpc({ type: 'clipRequestsClearDone' });
+  assert.deepEqual(panel.clipRequests.public().map((x) => x.phrase), ['это в клип']);
+  assert.equal(fs.existsSync(path.join(dir, 'data', 'clip-requests.json')), false, 'на диск не пишется');
+  tw.user = was;
+  ws.close();
+});

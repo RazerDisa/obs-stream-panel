@@ -155,3 +155,50 @@ test('кнопка «Проверить» создаёт момент сразу
   assert.equal(fired.length, 1);
   assert.equal(fired[0].kind, 'test');
 });
+
+// ---------- Клипы на потом ----------
+
+test('клипы на потом: маркер, ссылка на VOD, без дублей, «готово» и уборка', async () => {
+  const { ClipRequests, vodStamp } = await import('../lib/clip-requests.js');
+  const calls = [];
+  let t = 1_000_000_000_000;
+  const obs = { connected: true, call: async (req) => (req === 'GetStreamStatus' ? { outputActive: true, outputDuration: 3_725_000 } : { outputActive: false }) };
+  const twitch = {
+    stream: { live: true },
+    publicState: () => ({ loggedIn: true }),
+    action: async (name, p) => {
+      calls.push([name, p]);
+      if (name === 'marker') return { position_seconds: 3720 };
+      if (name === 'currentVod') return { id: '42', url: 'https://www.twitch.tv/videos/42' };
+      return null;
+    },
+  };
+  let changes = 0;
+  const cr = new ClipRequests({ obs, twitch, onChange: () => { changes++; }, now: () => t });
+  const r = await cr.add({ phrase: 'это в клип', source: 'voice' });
+  assert.equal(r.streamTime, 3_725_000);
+  assert.equal(r.vodTime, 3720);
+  assert.equal(r.vodUrl, 'https://www.twitch.tv/videos/42?t=1h01m30s', 'ссылка с запасом 30 с до просьбы');
+  assert.match(calls[0][1].description, /^Клип: это в клип/);
+  assert.equal(vodStamp(59), '0h00m59s');
+
+  t += 5000;
+  assert.equal(await cr.add({ phrase: 'клип', source: 'chat' }), null, 'та же просьба голосом и в чате — одна отметка');
+  t += 20000;
+  const r2 = await cr.add({ phrase: 'заклипай', source: 'chat' });
+  assert.equal(cr.public().length, 2);
+  cr.setDone(r.requestId, true);
+  assert.equal(cr.public().find((x) => x.requestId === r.requestId).done, true);
+  cr.clearDone();
+  assert.deepEqual(cr.public().map((x) => x.requestId), [r2.requestId]);
+  assert.ok(changes >= 5);
+
+  // вне эфира: без маркера, но отметка остаётся
+  twitch.stream.live = false;
+  obs.call = async () => ({ outputActive: false });
+  t += 60000;
+  calls.length = 0;
+  const off = await cr.add({ phrase: 'клип' });
+  assert.equal(off.streamTime, null);
+  assert.equal(calls.length, 0);
+});

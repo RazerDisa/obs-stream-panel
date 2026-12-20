@@ -137,6 +137,8 @@ function onMessage(m) {
       S.macroStates = m.macroStates || {};
       S.tts = m.tts || null;
       S.moments = m.moments || [];
+      S.clipRequests = m.clipRequests || [];
+      renderClipRequests();
       if (m.highlights) { S.hl = m.highlights.settings; renderHighlights(); renderHlStatus(m.highlights.status); }
       if (m.clip) setClipLimits(m.clip);
       setTimers(m.timers || [], m.now);
@@ -158,6 +160,7 @@ function onMessage(m) {
     case 'moments': S.moments = m.moments; renderMoments(); break;
     case 'highlights': S.hl = m.settings; renderHighlights(); renderHlStatus(m.status); break;
     case 'highlightsStatus': renderHlStatus(m.status); break;
+    case 'clipRequests': S.clipRequests = m.list; renderClipRequests(); break;
     case 'clipDefault': setClipDuration(m.duration); break;
     case 'macroRun': onMacroRun(m); break;
     case 'timers': setTimers(m.timers, m.now); break;
@@ -2401,6 +2404,164 @@ $('#hl-test').addEventListener('click', act(async () => {
   await rpc({ type: 'highlightsTest' });
   toast('Пробный автомомент добавлен в список', 'ok');
 }));
+
+// ---------- Клипы на потом: стример просит клип голосом или в чате ----------
+
+S.clipRequests = [];
+
+function renderClipRequests() {
+  const list = S.clipRequests;
+  const done = list.filter((r) => r.done).length;
+  $('#creq-count').textContent = list.length ? `🎬 Клипы на потом: ${list.length - done} из ${list.length}` : '🎬 Клипы на потом';
+  $('#creq-clear').disabled = !done;
+  const box = $('#creq-list');
+  if (!list.length) {
+    $('#creq-timeline').hidden = true;
+    box.replaceChildren(h('div', { class: 'empty' }, 'Скажите вслух «клип», «заклипай», «это в клип» (включите «Слушать голос») или напишите это в чате со своего аккаунта — панель поставит маркер на таймлайне VOD и запомнит момент. После стрима нарежьте клипы и отметьте готовые галочкой. Список хранится до закрытия приложения.'));
+    return;
+  }
+  renderClipTimeline();
+  const out = [];
+  let lastSession;
+  for (const r of list) {
+    const label = sessionLabel(r);
+    if (label !== lastSession) { out.push(h('div', { class: 'moment-session' }, label)); lastSession = label; }
+    const meta = [
+      r.vodTime != null && `VOD ${fmtSec(r.vodTime)}`,
+      r.recordTime != null && `запись ${fmtTime(r.recordTime)}`,
+      clock(r.at),
+      r.source === 'chat' ? '💬 из чата' : '🎙 голосом',
+    ].filter(Boolean).join(' · ');
+    const extra = [
+      r.vodUrl && h('a', { href: r.vodUrl, target: '_blank', rel: 'noopener', title: 'Откроется запись за 30 секунд до просьбы — нажмите «Клип» в плеере Twitch' }, '▶ Открыть VOD и сделать клип'),
+      ...(r.warnings || []).map((w) => h('span', { class: 'warn' }, w)),
+    ].filter(Boolean);
+    out.push(h('div', { class: `moment creq-item${r.done ? ' done' : ''}`, 'data-req': r.requestId },
+      h('input', {
+        type: 'checkbox', class: 'chk', checked: r.done, title: 'Клип сделан',
+        onchange: (e) => rpc({ type: 'clipRequestDone', requestId: r.requestId, done: e.target.checked }).catch(toastErr),
+      }),
+      h('span', { class: `t ${r.streamTime == null ? 'none' : ''}`, title: 'Время от начала эфира' }, r.streamTime != null ? fmtTime(r.streamTime) : 'вне эфира'),
+      h('span', { class: 'phrase' }, r.phrase ? `«${r.phrase}»` : 'Просьба клипа'),
+      h('button', { class: 'del', title: 'Удалить', onclick: act(() => rpc({ type: 'clipRequestDelete', requestId: r.requestId })) }, '×'),
+      h('span', { class: 'meta' }, meta),
+      extra.length && h('div', { class: 'extra' }, extra)));
+  }
+  box.replaceChildren(...out);
+}
+
+// Таймлайн последнего эфира: точки — просьбы клипа (оранжевые — ждут, зелёные — готово)
+function renderClipTimeline() {
+  const tl = $('#creq-timeline');
+  const last = S.clipRequests.find((r) => r.sessionStart);
+  if (!last) { tl.hidden = true; return; }
+  const items = S.clipRequests.filter((r) => r.sessionStart === last.sessionStart && r.streamTime != null);
+  const liveNow = S.clipRequests[0]?.sessionStart === last.sessionStart && S.twitch?.stream?.live;
+  const total = Math.max(liveNow ? Date.now() - last.sessionStart : 0, ...items.map((r) => r.streamTime)) * 1.02 || 1;
+  tl.hidden = false;
+  tl.replaceChildren(
+    h('div', { class: 'line' }),
+    ...items.map((r) => h('button', {
+      class: `dot${r.done ? ' done' : ''}`, style: `left:${(r.streamTime / total) * 100}%`,
+      title: `${fmtTime(r.streamTime)} — ${r.phrase || 'просьба клипа'}${r.done ? ' (готово)' : ''}`,
+      onclick: () => {
+        const row = document.querySelector(`[data-req="${r.requestId}"]`);
+        if (!row) return;
+        row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        row.classList.remove('flash');
+        void row.offsetWidth;
+        row.classList.add('flash');
+      },
+    })),
+    h('span', { class: 'lbl' }, '0:00'),
+    h('span', { class: 'lbl end' }, fmtTime(total / 1.02)));
+}
+
+$('#creq-add').addEventListener('click', act(async () => {
+  const r = await rpc({ type: 'clipRequest', params: { phrase: '', source: 'voice', force: true } });
+  if (!r) toast('Просьба уже отмечена несколько секунд назад', 'ok');
+}));
+$('#creq-clear').addEventListener('click', act(() => rpc({ type: 'clipRequestsClearDone' })));
+
+// Распознавание голоса — в браузере Chrome или Edge (Web Speech API).
+// Слушает тот компьютер или телефон, где включён переключатель.
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+const voice = { rec: null, on: false, heard: '' };
+const CLIP_HINT = /клип|clip/i;
+
+function voiceStatus(text, cls = '') {
+  const st = $('#creq-voice-st');
+  st.className = `creq-st ${cls}`;
+  st.replaceChildren(...[text].flat());
+}
+
+function voiceUnavailable() {
+  const url = `http://127.0.0.1:${location.port || 80}/`;
+  voiceStatus(APP
+    ? ['В приложении распознавание голоса не работает — откройте панель в ', h('a', { href: url, target: '_blank', rel: 'noopener' }, 'Chrome или Edge'), ' и включите там']
+    : 'Этот браузер не умеет распознавать речь — откройте панель в Chrome или Edge', 'err');
+}
+
+function voiceStart() {
+  // в приложении Electron у распознавания речи нет доступа к сервису Google — только Chrome или Edge
+  if (!Recognition || APP) { voiceUnavailable(); $('#creq-listen').checked = false; return; }
+  voice.on = true;
+  if (voice.rec) return;
+  const rec = new Recognition();
+  rec.lang = 'ru-RU';
+  rec.continuous = true;
+  rec.interimResults = false;
+  rec.onresult = (e) => {
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      if (!e.results[i].isFinal) continue;
+      const text = e.results[i][0].transcript.trim();
+      if (!text) continue;
+      voice.heard = text;
+      voiceStatus(`Слушаю… «${text.slice(-60)}»`, 'on');
+      const own = S.hl?.words?.clip || [];
+      if (CLIP_HINT.test(text) || own.some((w) => text.toLowerCase().includes(w))) {
+        rpc({ type: 'clipRequest', params: { phrase: text, source: 'voice' } }).catch(toastErr);
+      }
+    }
+  };
+  rec.onerror = (e) => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      voiceStop();
+      $('#creq-listen').checked = false;
+      localStorage.setItem('clipVoice', '0');
+      if (APP) voiceUnavailable(); else voiceStatus('Нет доступа к микрофону — разрешите его браузеру', 'err');
+    } else if (e.error === 'network') {
+      voiceStop();
+      $('#creq-listen').checked = false;
+      voiceUnavailable();
+    } else if (e.error === 'audio-capture') voiceStatus('Микрофон не найден', 'err');
+  };
+  rec.onend = () => {
+    voice.rec = null;
+    if (voice.on) setTimeout(voiceStart, 400); // браузер сам останавливает распознавание — запускаем снова
+  };
+  try {
+    rec.start();
+    voice.rec = rec;
+    voiceStatus(voice.heard ? `Слушаю… «${voice.heard.slice(-60)}»` : 'Слушаю… скажите «клип»', 'on');
+  } catch { /* уже запущено */ }
+}
+
+function voiceStop() {
+  voice.on = false;
+  voice.rec?.stop();
+  voice.rec = null;
+  voiceStatus('');
+}
+
+$('#creq-listen').addEventListener('change', (e) => {
+  localStorage.setItem('clipVoice', e.target.checked ? '1' : '0');
+  if (e.target.checked) voiceStart(); else voiceStop();
+});
+if (localStorage.getItem('clipVoice') === '1' && Recognition && !APP) {
+  $('#creq-listen').checked = true;
+  voiceStart();
+}
 
 function momentsText() {
   const lines = [];
