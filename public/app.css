@@ -78,7 +78,7 @@ main { padding: 12px; display: grid; gap: 12px; }
 /* Телефон: одна вкладка за раз + нижнее меню */
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
-  display: grid; grid-template-columns: repeat(6, 1fr);
+  display: grid; grid-template-columns: repeat(7, 1fr);
   height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
   background: rgba(24, 24, 27, .96); backdrop-filter: blur(10px);
@@ -102,12 +102,14 @@ main { padding: 12px; display: grid; gap: 12px; }
   body[data-tab="scenes"] [data-sec="scenes"],
   body[data-tab="audio"] [data-sec="audio"],
   body[data-tab="twitch"] [data-sec="twitch"],
+  body[data-tab="viewers"] [data-sec="viewers"],
   body[data-tab="chat"] [data-sec="chat"] { display: block; }
   body[data-tab="live"] .tabbar [data-tab="live"],
   body[data-tab="deck"] .tabbar [data-tab="deck"],
   body[data-tab="scenes"] .tabbar [data-tab="scenes"],
   body[data-tab="audio"] .tabbar [data-tab="audio"],
   body[data-tab="twitch"] .tabbar [data-tab="twitch"],
+  body[data-tab="viewers"] .tabbar [data-tab="viewers"],
   body[data-tab="chat"] .tabbar [data-tab="chat"] { color: var(--accent-2); }
   body[data-tab="chat"] .chat-card { display: flex; height: calc(100dvh - 150px - env(safe-area-inset-bottom)); }
   .brand span { display: none; }

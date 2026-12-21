@@ -154,41 +154,6 @@
 
   <!-- ======== Голоса ======== -->
   <section id="tab-voices" class="tab">
-    <div class="card">
-      <h2>Голоса</h2>
-      <details class="howto"><summary>Как настраивать голоса</summary><p class="hint">
-        <b>Имя</b> — то, что зрители пишут в <code>!голос имя</code>. Движки: <b>edge</b> — нейронные голоса Microsoft (нужен интернет),
-        <b>azure</b> — те же голоса Microsoft, но через официальный сервис Azure Speech по ключу: стабильно, бесплатно 500 000 символов в месяц (ключ и регион — в «Настройках»),
-        <b>google</b> — голос Google Переводчика (в поле «Голос» — код языка: ru, uk, en, ja…),
-        <b>piper</b> — свои офлайн-голоса (см. блок «Свои голоса — Piper» ниже),
-        <b>browser</b> — голоса браузера/Windows, работает без интернета (список подтянется из открытого плеера).
-        Скорость и высота складываются с общими, эффект накладывается в плеере — так делаются «бурундук», «демон», «рация».
-        Зрители могут добавить эффект к любому голосу через плюс: <code>!голос дмитрий+эхо</code>.<br>
-        <b>Русский и английский:</b> английские слова в сообщении читает «голос для английского». Если поле пустое, он подбирается сам:
-        мультиязычные голоса читают оба языка, остальным достаётся английский напарник того же пола (Дмитрий → Guy, Светлана → Jenny).
-      </p></details>
-      <div class="tableScroll"><table class="voices">
-        <thead><tr><th>Вкл</th><th>Имя</th><th>Синонимы (через запятую)</th><th>Движок</th><th>Голос</th><th>Голос для английского</th><th>Скорость %</th><th>Высота Гц</th><th>Эффект</th><th></th></tr></thead>
-        <tbody id="voicesBody"></tbody>
-      </table></div>
-      <datalist id="edgeVoices"></datalist>
-      <datalist id="browserVoices"></datalist>
-      <datalist id="piperVoices"></datalist>
-      <datalist id="googleLangs">
-        <option value="ru">русский</option><option value="uk">украинский</option><option value="be">белорусский</option>
-        <option value="kk">казахский</option><option value="en">английский</option><option value="en-GB">английский (британский)</option>
-        <option value="de">немецкий</option><option value="fr">французский</option><option value="es">испанский</option>
-        <option value="it">итальянский</option><option value="pl">польский</option><option value="ja">японский</option>
-        <option value="ko">корейский</option><option value="zh">китайский</option><option value="tr">турецкий</option>
-      </datalist>
-      <div class="row">
-        <button id="addVoiceBtn">+ Добавить голос</button>
-        <button id="saveVoicesBtn" class="primary">Сохранить голоса</button>
-        <button id="loadEdgeBtn">Загрузить список голосов Edge</button>
-        <button id="addDefaultsBtn" title="Добавить голоса, которые появились в новой версии программы">Добавить новые стандартные голоса</button>
-        <span id="voicesStatus" class="hint"></span>
-      </div>
-    </div>
     <div class="card" id="userVoicesCard">
       <h2>Голоса зрителей</h2>
       <p class="hint">Назначьте зрителю голос по нику. <b>Закреплённый</b> голос зритель не сможет сменить командой
@@ -241,6 +206,41 @@
         </div>
       </div>
     </div>
+    <details class="card fold" id="voicesCard">
+      <summary><h2>Голоса <span id="voicesCount" class="count"></span></h2><span class="hint">таблица голосов: движок, скорость, высота, эффекты — нажмите, чтобы раскрыть</span></summary>
+      <details class="howto"><summary>Как настраивать голоса</summary><p class="hint">
+        <b>Имя</b> — то, что зрители пишут в <code>!голос имя</code>. Движки: <b>edge</b> — нейронные голоса Microsoft (нужен интернет),
+        <b>azure</b> — те же голоса Microsoft, но через официальный сервис Azure Speech по ключу: стабильно, бесплатно 500 000 символов в месяц (ключ и регион — в «Настройках»),
+        <b>google</b> — голос Google Переводчика (в поле «Голос» — код языка: ru, uk, en, ja…),
+        <b>piper</b> — свои офлайн-голоса (см. блок «Свои голоса — Piper» выше),
+        <b>browser</b> — голоса браузера/Windows, работает без интернета (список подтянется из открытого плеера).
+        Скорость и высота складываются с общими, эффект накладывается в плеере — так делаются «бурундук», «демон», «рация».
+        Зрители могут добавить эффект к любому голосу через плюс: <code>!голос дмитрий+эхо</code>.<br>
+        <b>Русский и английский:</b> английские слова в сообщении читает «голос для английского». Если поле пустое, он подбирается сам:
+        мультиязычные голоса читают оба языка, остальным достаётся английский напарник того же пола (Дмитрий → Guy, Светлана → Jenny).
+      </p></details>
+      <div class="tableScroll"><table class="voices">
+        <thead><tr><th>Вкл</th><th>Имя</th><th>Синонимы (через запятую)</th><th>Движок</th><th>Голос</th><th>Голос для английского</th><th>Скорость %</th><th>Высота Гц</th><th>Эффект</th><th></th></tr></thead>
+        <tbody id="voicesBody"></tbody>
+      </table></div>
+      <datalist id="edgeVoices"></datalist>
+      <datalist id="browserVoices"></datalist>
+      <datalist id="piperVoices"></datalist>
+      <datalist id="googleLangs">
+        <option value="ru">русский</option><option value="uk">украинский</option><option value="be">белорусский</option>
+        <option value="kk">казахский</option><option value="en">английский</option><option value="en-GB">английский (британский)</option>
+        <option value="de">немецкий</option><option value="fr">французский</option><option value="es">испанский</option>
+        <option value="it">итальянский</option><option value="pl">польский</option><option value="ja">японский</option>
+        <option value="ko">корейский</option><option value="zh">китайский</option><option value="tr">турецкий</option>
+      </datalist>
+      <div class="row">
+        <button id="addVoiceBtn">+ Добавить голос</button>
+        <button id="saveVoicesBtn" class="primary">Сохранить голоса</button>
+        <button id="loadEdgeBtn">Загрузить список голосов Edge</button>
+        <button id="addDefaultsBtn" title="Добавить голоса, которые появились в новой версии программы">Добавить новые стандартные голоса</button>
+        <span id="voicesStatus" class="hint"></span>
+      </div>
+    </details>
   </section>
 
   <!-- ======== Справка ======== -->

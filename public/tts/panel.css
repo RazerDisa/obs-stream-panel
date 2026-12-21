@@ -363,3 +363,12 @@ h1 .back:hover { color: var(--text); }
 .twReward.off .chip { opacity: .5; }
 .twrActions { display: inline-flex; gap: 3px; }
 #twitchInfo .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+
+/* Сворачиваемая карточка (таблица голосов): свёрнута при открытии страницы */
+details.card.fold > summary { list-style: none; cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+details.card.fold > summary::-webkit-details-marker { display: none; }
+details.card.fold > summary h2 { margin: 0; }
+details.card.fold > summary h2::before { content: '▸'; display: inline-block; width: 1em; color: var(--accent2); transition: transform .15s; }
+details.card.fold[open] > summary h2::before { transform: rotate(90deg); }
+details.card.fold[open] > summary { margin-bottom: 8px; }
+details.card.fold[open] > summary .hint { display: none; }

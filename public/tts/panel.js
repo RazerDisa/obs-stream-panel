@@ -396,6 +396,7 @@
   function renderVoices() {
     const body = $('#voicesBody'); body.innerHTML = '';
     const list = voicesDraft || S.voices || [];
+    const cnt = $('#voicesCount'); if (cnt) cnt.textContent = list.length;
     list.forEach((v, i) => {
       const set = (k) => (e) => { ensureDraft(); voicesDraft[i][k] = e.target.type === 'checkbox' ? e.target.checked : e.target.type === 'number' ? Number(e.target.value) : e.target.value; };
       body.append(h('tr', {},
@@ -631,7 +632,7 @@
 
   /** Добавить скачанную модель Piper в общий список голосов */
   function addPiperVoice(v) {
-    if (voicesDraft) return toast('Сначала сохраните изменения в таблице голосов');
+    if (voicesDraft) { $('#voicesCard').open = true; return toast('Сначала сохраните изменения в таблице голосов'); }
     const parts = v.name.split('-');
     let id = (parts.length >= 2 ? parts[1] : v.name).toLowerCase().replace(/[^\p{L}\p{N}_]/gu, '') || 'piper';
     const ids = new Set((S.voices || []).map((x) => x.id));
@@ -639,6 +640,8 @@
     let n = 2; const baseId = id;
     while (ids.has(id)) id = baseId + n++;
     update({ voices: [...S.voices, { id, aliases: [], engine: 'piper', voice: v.name, voiceEn: '', rate: 0, pitch: 0, effect: 'none', speaker: 0, enabled: true }] });
+    $('#voicesCard').open = true; // показать добавленный голос в таблице
+    toast(`Голос «${id}» добавлен в таблицу «Голоса» внизу`);
     toast(`Голос «${id}» добавлен — зрители: ${S.voiceCommand} ${id}`);
   }
 

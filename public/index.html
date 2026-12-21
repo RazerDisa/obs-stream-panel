@@ -35,6 +35,7 @@
     <button data-tab="scenes"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>Сцены</button>
     <button data-tab="audio"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="3" height="10" rx="1"/><rect x="10.5" y="4" width="3" height="16" rx="1"/><rect x="17" y="13" width="3" height="7" rx="1"/></svg>Звук</button>
     <button data-tab="twitch"><svg viewBox="0 0 24 24"><path d="M4 3l-1 4v13h5v2h3l2-2h4l4-4V3zm15 11.5L16.5 17H12l-2 2v-2H6V5h13z"/><path d="M11 8h2v5h-2zM15.5 8h2v5h-2z"/></svg>Twitch</button>
+    <button data-tab="viewers" title="Озвучка, алерты, шаут-ауты и модерация"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6.5 6.5-6.5s6.5 2.9 6.5 6.5z"/><circle cx="17" cy="9" r="2.8"/><path d="M16.5 13.6c3 .2 5.2 2.8 5.2 6.4h-4.6c0-2.5-.2-4.6-.6-6.4z"/></svg>Зрители</button>
     <button data-tab="chat"><svg viewBox="0 0 24 24"><path d="M4 4h16a1 1 0 011 1v11a1 1 0 01-1 1H9l-5 4v-4H4a1 1 0 01-1-1V5a1 1 0 011-1z"/></svg>Чат<i id="chat-badge" class="badge" hidden></i></button>
   </nav>
 
@@ -222,7 +223,7 @@
         <div id="prediction"></div>
       </section>
 
-      <section class="card" data-sec="twitch" id="tts-card">
+      <section class="card" data-sec="viewers" id="tts-card">
         <div class="card-head">
           <h2>Озвучка и алерты</h2>
           <a class="btn small" href="/tts" title="Голоса, алерты с картинками и звуками, награды за баллы, медиатека">⚙ Настроить</a>
@@ -243,7 +244,7 @@
         <div id="tmsgs" class="bot-list"></div>
       </section>
 
-      <section class="card" data-sec="twitch" id="mod-card">
+      <section class="card" data-sec="viewers" id="mod-card">
         <h2>Шаут-ауты и модерация</h2>
         <div id="mod"></div>
       </section>
