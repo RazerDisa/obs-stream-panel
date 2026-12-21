@@ -80,6 +80,7 @@
     ] },
     { title: 'Чтение', fields: [
       { key: 'defaultVoice', label: 'Голос по умолчанию', type: 'voice' },
+      { key: 'edgeFallback', label: 'Если Edge не отвечает', type: 'select', options: [['auto', 'Azure (если есть ключ), иначе Google'], ['google', 'Голос Google'], ['azure', 'Голос Azure (нужен ключ)'], ['none', 'Голос браузера']], desc: 'Edge — бесплатный сервис Microsoft, и он иногда обрывает соединение. Панель повторяет запрос, а если не помогло — читает сообщение этим движком.' },
       { key: 'detectLanguage', label: 'Русский + английский', type: 'bool', desc: 'Английские слова читаются английским голосом, русские — русским. Настраивается во вкладке «Голоса».' },
       { key: 'readUsername', label: 'Читать ник', type: 'bool' },
       { key: 'usernameTemplate', label: 'Шаблон', type: 'text', desc: '{user} — ник, {text} — сообщение.' },
