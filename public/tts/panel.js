@@ -55,6 +55,10 @@
       { key: 'botToken', label: 'OAuth-токен бота', type: 'password', desc: 'Необязательно. Формат oauth:xxxx. Хранится только на этом компьютере.' },
       { key: 'replyInChat', label: 'Отвечать в чат', type: 'bool', desc: 'Ответы на !голос, !голоса и команды модераторов. Без бота отвечает аккаунт, которым вы вошли в панели.' },
     ] },
+    { title: 'Голоса Microsoft Azure', fields: [
+      { key: 'azureKey', label: 'Ключ Azure Speech', type: 'password', placeholder: 'ключ из портала Azure', desc: 'Официальные голоса Microsoft (Светлана, Дарья, Дмитрий…) — стабильнее бесплатного Edge. Бесплатно 500 000 символов в месяц. Как получить ключ — в «Справке». Хранится только на этом компьютере.' },
+      { key: 'azureRegion', label: 'Регион', type: 'text', desc: 'Как в портале Azure, например westeurope, northeurope, eastus.' },
+    ] },
     { title: 'Как запускается озвучка', fields: [
       { key: 'prefixEnabled', label: 'Озвучивать по префиксу', type: 'bool' },
       { key: 'prefix', label: 'Префикс', type: 'text', desc: 'Сообщение «!!! текст» будет озвучено.' },
@@ -255,7 +259,7 @@
       const key = el.dataset.key; const v = S[key];
       if (el.type === 'checkbox') el.checked = !!v;
       else if (el.tagName === 'TEXTAREA') el.value = (v || []).join('\n');
-      else if (el.type === 'password') el.placeholder = S.botTokenSet ? '•••••••• (сохранён)' : 'oauth:...';
+      else if (el.type === 'password') el.placeholder = S[key + 'Set'] ? '•••••••• (сохранён)' : (el.dataset.ph || '');
       else el.value = v ?? '';
     });
   }
@@ -278,6 +282,7 @@
           input = h('textarea', { id, rows: 4, 'data-key': f.key, onchange: (e) => update({ [f.key]: e.target.value.split(/[\n,]/).map((x) => x.trim()).filter(Boolean) }) });
         } else {
           input = h('input', { id, type: f.type === 'number' ? 'number' : f.type === 'password' ? 'password' : 'text', 'data-key': f.key,
+            'data-ph': f.type === 'password' ? (f.placeholder || 'oauth:...') : null,
             onchange: (e) => {
               if (f.type === 'password' && !e.target.value) return;
               update({ [f.key]: f.type === 'number' ? Number(e.target.value) : e.target.value });
@@ -285,6 +290,18 @@
             } });
         }
         card.append(h('div', { class: 'field' }, h('label', { for: id }, f.label), input, f.desc ? h('div', { class: 'desc' }, f.desc) : null));
+      }
+      if (group.title === 'Голоса Microsoft Azure') {
+        const out = h('span', { class: 'desc' });
+        card.append(h('div', { class: 'row' }, h('button', { type: 'button', onclick: async () => {
+          out.textContent = 'Проверяю…';
+          try {
+            const r = await apiFetch('/api/tts/azure-voices').then((x) => x.json());
+            if (r.error) throw new Error(r.error);
+            const ru = r.filter((v) => /^ru-/i.test(v.name)).map((v) => v.name.replace(/^ru-RU-|Neural$/g, ''));
+            out.textContent = `Ключ работает: ${r.length} голосов${ru.length ? `, русские: ${ru.join(', ')}` : ''}. На вкладке «Голоса» выберите движок azure.`;
+          } catch (e) { out.textContent = 'Не работает: ' + e.message; }
+        } }, 'Проверить ключ'), out));
       }
       if (group.title === 'Подключение к Twitch') card.append(h('div', { class: 'row' }, h('button', { onclick: () => send({ type: 'reconnect' }) }, 'Переподключиться')));
       form.append(card);
@@ -384,13 +401,13 @@
         h('td', {}, h('input', { type: 'checkbox', checked: v.enabled, onchange: set('enabled') })),
         h('td', {}, h('input', { type: 'text', value: v.id, oninput: set('id') })),
         h('td', {}, h('input', { type: 'text', value: (v.aliases || []).join(', '), oninput: (e) => { ensureDraft(); voicesDraft[i].aliases = e.target.value.split(',').map((x) => x.trim()).filter(Boolean); } })),
-        h('td', {}, (() => { const s = h('select', { onchange: (e) => { set('engine')(e); renderVoices(); } }, ['edge', 'google', 'piper', 'browser'].map((x) => h('option', { value: x }, x))); s.value = v.engine; return s; })()),
+        h('td', {}, (() => { const s = h('select', { onchange: (e) => { set('engine')(e); renderVoices(); } }, ['edge', 'azure', 'google', 'piper', 'browser'].map((x) => h('option', { value: x }, x))); s.value = v.engine; return s; })()),
         h('td', {}, h('input', { type: 'text', value: v.voice,
-          list: { edge: 'edgeVoices', google: 'googleLangs', piper: 'piperVoices', browser: 'browserVoices' }[v.engine],
-          placeholder: { edge: 'ru-RU-DmitryNeural', google: 'ru', piper: 'ru_RU-dmitri-medium', browser: 'пусто = любой русский' }[v.engine], oninput: set('voice') }),
+          list: { edge: 'edgeVoices', azure: 'edgeVoices', google: 'googleLangs', piper: 'piperVoices', browser: 'browserVoices' }[v.engine],
+          placeholder: { edge: 'ru-RU-DmitryNeural', azure: 'ru-RU-SvetlanaNeural', google: 'ru', piper: 'ru_RU-dmitri-medium', browser: 'пусто = любой русский' }[v.engine], oninput: set('voice') }),
           v.engine === 'piper' ? h('input', { type: 'number', class: 'speaker', min: 0, value: v.speaker || 0, title: 'Номер диктора (для моделей с несколькими голосами)', oninput: set('speaker') }) : null),
         h('td', {}, h('input', { type: 'text', value: v.voiceEn || '',
-          list: { edge: 'edgeVoices', google: 'googleLangs', piper: 'piperVoices', browser: 'browserVoices' }[v.engine],
+          list: { edge: 'edgeVoices', azure: 'edgeVoices', google: 'googleLangs', piper: 'piperVoices', browser: 'browserVoices' }[v.engine],
           placeholder: v.engine === 'edge' && /Multilingual/i.test(v.voice) ? 'сам читает оба языка' : 'авто',
           title: 'Каким голосом читать английские слова. Пусто — подобрать автоматически', oninput: set('voiceEn') })),
         h('td', {}, h('input', { type: 'number', value: v.rate, step: 5, oninput: set('rate'), title: v.engine === 'google' ? 'Google: только «обычно» или «медленно» (≤ −30)' : '' })),
@@ -515,8 +532,24 @@
     const status = $('#piperStatus'); status.innerHTML = '';
     if (st.platformSupported === false) status.append(h('span', { class: 'hint' }, 'Piper работает только на Windows и Linux.'));
     else if (st.installed) status.append(h('span', { class: 'badge ok' }, 'Piper установлен'));
-    else status.append(h('span', { class: 'badge bad' }, 'Piper не установлен'),
-      h('button', { class: 'primary', disabled: busy, onclick: () => send({ type: 'piperInstall' }) }, 'Установить Piper (≈ 25 МБ)'));
+    else {
+      const file = h('input', { type: 'file', accept: '.zip,.gz,.tar.gz', style: 'display:none', onchange: async (e) => {
+        const f = e.target.files[0];
+        if (!f) return;
+        toast(`Устанавливаю Piper из ${f.name}…`);
+        try {
+          const r = await apiFetch('/api/tts/piper/install-upload', { method: 'POST', body: f }).then((x) => x.json());
+          if (r.error) throw new Error(r.error);
+          toast('Piper установлен');
+        } catch (err) { toast('Не удалось установить: ' + err.message); }
+        e.target.value = '';
+      } });
+      status.append(h('span', { class: 'badge bad' }, 'Piper не установлен'),
+        h('button', { class: 'primary', disabled: busy, onclick: () => send({ type: 'piperInstall' }) }, 'Установить Piper (≈ 25 МБ)'),
+        file,
+        h('button', { disabled: busy, title: 'Если загрузка из панели не проходит: скачайте архив по ссылке в браузере и выберите его здесь', onclick: () => file.click() }, 'Установить из архива…'),
+        st.binaryUrl ? h('a', { href: st.binaryUrl, target: '_blank', rel: 'noopener', class: 'hint' }, 'скачать архив вручную') : null);
+    }
 
     const pr = $('#piperProgress');
     pr.classList.toggle('hidden', !task || (task.done && !task.error));
