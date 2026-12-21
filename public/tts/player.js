@@ -11,7 +11,7 @@
   const alertMediaEl = alertEl.querySelector('.media');
   const alertTextEl = alertEl.querySelector('.text');
 
-  let settings = { volume: 80, chime: true, alertChime: true, showSubtitles: true, maxDuration: 30 };
+  let settings = { volume: 80, chime: true, alertChime: true, showSubtitles: false, maxDuration: 30 };
   let ws = null;
   let current = null; // { id, stop() }
   let audioCtx = null;

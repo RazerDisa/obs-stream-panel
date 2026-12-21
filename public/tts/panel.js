@@ -79,7 +79,7 @@
       { key: 'readUsername', label: 'Читать ник', type: 'bool' },
       { key: 'usernameTemplate', label: 'Шаблон', type: 'text', desc: '{user} — ник, {text} — сообщение.' },
       { key: 'chime', label: 'Звук перед сообщением', type: 'bool' },
-      { key: 'showSubtitles', label: 'Субтитры в оверлее', type: 'bool' },
+      { key: 'showSubtitles', label: 'Текст сообщения на экране', type: 'bool', desc: 'Показывать в плеере OBS ник и текст, пока сообщение озвучивается.' },
     ] },
     { title: 'Фильтры', fields: [
       { key: 'removeEmotes', label: 'Убирать смайлы Twitch', type: 'bool' },
