@@ -83,7 +83,7 @@ test('воспроизведение: плеер получает сообщен
   await new Promise((r) => setTimeout(r, 50));
   assert.strictEqual(sent[0].type, 'play');
   assert.ok(sent[0].browser, 'голос browser отдаётся плееру для Web Speech');
-  assert.match(sent[0].speech, /Viewer говорит: проверка/);
+  assert.strictEqual(sent[0].speech, 'проверка', 'по умолчанию ник не читается');
   app.finish(sent[0].id);
   assert.strictEqual(app.current, null);
   assert.strictEqual(app.history.length, 1);
