@@ -67,7 +67,8 @@
       { key: 'paidBypassAccess', label: 'Платные — без ограничений', type: 'bool', desc: 'Награды и битсы игнорируют уровень доступа, кулдаун и лимит очереди.' },
     ] },
     { title: 'Доступ и лимиты', fields: [
-      { key: 'accessLevel', label: 'Кто может озвучивать', type: 'select', options: [['everyone', 'Все'], ['subscribers', 'Подписчики и выше'], ['vip', 'VIP и выше'], ['moderators', 'Только модераторы']] },
+      { key: 'accessLevel', label: 'Кто может озвучивать', type: 'select', options: [['everyone', 'Все'], ['followers', 'Фолловеры и выше'], ['subscribers', 'Подписчики и выше'], ['vip', 'VIP и выше'], ['moderators', 'Только модераторы']] },
+      { key: 'followMinutes', label: 'Фолловит не меньше, мин', type: 'number', desc: 'Для уровня «Фолловеры и выше»: защита от «зафолловил ради озвучки» и ботов. 0 — сразу после фоллова. Подписчики, VIP и модераторы проходят всегда.' },
       { key: 'userCooldown', label: 'Кулдаун зрителя, с', type: 'number' },
       { key: 'modsBypassCooldown', label: 'Модераторы без кулдауна', type: 'bool' },
       { key: 'globalCooldown', label: 'Пауза между сообщениями, с', type: 'number' },
@@ -666,7 +667,7 @@
       row(`${m} vol 50 | vol +10`, 'Громкость (0–100) или изменить на N'),
       row(`${m} speed 20`, 'Скорость речи, % (−50…100)'),
       row(`${m} cooldown 30`, 'Кулдаун зрителя, сек'),
-      row(`${m} access vip`, 'Доступ: everyone, subscribers, vip, moderators'),
+      row(`${m} access vip`, 'Доступ: everyone, followers, subscribers, vip, moderators'),
       row(`${m} ban ник | unban ник`, 'Запретить/разрешить зрителю озвучку'),
       row(`${m} voice ник голос`, 'Назначить и закрепить голос зрителю (можно с эффектом: голос+эхо)'),
       row(`${m} unlock ник`, 'Открепить: зритель снова выбирает голос сам'),
