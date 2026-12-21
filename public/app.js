@@ -1946,18 +1946,29 @@ function renderPollForm() {
   const title = h('input', { maxlength: 60, placeholder: 'Например: Во что играем дальше?' });
   const ch = choiceEditor(2, 5, 25, 'вариант');
   const dur = selectOf(DURATIONS.slice(1), 120);
-  const pts = h('input', { type: 'number', min: 0, max: 1000000, value: 0 });
+  // голосование за баллы: включается переключателем, цену голоса задаёт стример (запоминается)
+  const saved = JSON.parse(localStorage.getItem('pollPoints') || '{}');
+  const pts = h('input', { type: 'number', min: 1, max: 1000000, step: 1, value: saved.amount || 100, 'aria-label': 'Цена дополнительного голоса в баллах' });
+  const ptsOn = h('input', { type: 'checkbox', checked: !!saved.on });
+  const ptsRow = h('label', { class: 'field' }, h('span', null, 'Баллов за каждый доп. голос'), pts,
+    h('small', { class: 'muted' }, 'Первый голос у зрителя бесплатный, каждый следующий стоит эту сумму баллов канала.'));
+  const syncPts = () => { ptsRow.hidden = !ptsOn.checked; };
+  ptsOn.onchange = syncPts; syncPts();
   $('#poll').replaceChildren(h('div', { class: 'interactive' },
     h('h3', null, '📊 Опрос'),
     h('label', { class: 'field' }, h('span', null, 'Вопрос'), title),
     h('div', { class: 'field' }, h('span', null, 'Варианты (2–5)'), ch.box), h('div', null, ch.add),
     h('div', { class: 'inline' },
-      h('label', { class: 'field' }, h('span', null, 'Длительность'), dur),
-      h('label', { class: 'field' }, h('span', null, 'Доп. голос за баллы (0 — нет)'), pts)),
+      h('label', { class: 'field' }, h('span', null, 'Длительность'), dur)),
+    h('label', { class: 'switch-label' }, ptsOn, h('span', { class: 'switch' }), '💎 Голосование за баллы канала'),
+    ptsRow,
     h('button', {
       class: 'btn primary',
       onclick: act(async () => {
-        await tw('createPoll', { title: title.value, choices: ch.values(), duration: Number(dur.value), pointsPerVote: Number(pts.value) });
+        const amount = Math.round(Number(pts.value));
+        if (ptsOn.checked && !(amount >= 1 && amount <= 1000000)) throw new Error('Укажите цену голоса: от 1 до 1 000 000 баллов');
+        localStorage.setItem('pollPoints', JSON.stringify({ on: ptsOn.checked, amount: amount >= 1 ? amount : saved.amount || 100 }));
+        await tw('createPoll', { title: title.value, choices: ch.values(), duration: Number(dur.value), pointsPerVote: ptsOn.checked ? amount : 0 });
         toast('Опрос запущен', 'ok');
       }),
     }, 'Запустить опрос')));
@@ -1976,9 +1987,11 @@ function renderPollLive(p) {
     ...p.choices.map((c) => {
       const pct = total ? (c.votes / total) * 100 : 0;
       return h('div', { class: `opt ${!active && max > 0 && c.votes === max ? 'win' : ''}` },
-        h('div', { class: 'fill', style: `width:${pct}%` }), h('span', null, c.title), h('small', null, `${c.votes} · ${Math.round(pct)}%`));
+        h('div', { class: 'fill', style: `width:${pct}%` }), h('span', null, c.title),
+        h('small', null, `${c.votes}${p.pointsPerVote && c.pointsVotes ? ` (💎 ${c.pointsVotes})` : ''} · ${Math.round(pct)}%`));
     }),
-    h('small', { class: 'muted' }, `Всего голосов: ${total}`),
+    h('small', { class: 'muted' }, `Всего голосов: ${total}`,
+      p.pointsPerVote ? ` · 💎 за баллы: ${p.choices.reduce((a, c) => a + (c.pointsVotes || 0), 0)} (по ${p.pointsPerVote.toLocaleString('ru-RU')} баллов за голос)` : ''),
     h('div', { class: 'tw-actions' },
       active && confirmButton(h('button', { class: 'btn' }, 'Завершить'), 'Точно завершить?', () => tw('endPoll', { status: 'TERMINATED' })),
       active && confirmButton(h('button', { class: 'btn' }, 'Завершить и скрыть'), 'Точно?', () => tw('endPoll', { status: 'ARCHIVED' })),
