@@ -232,7 +232,10 @@ test('клипы на потом: по просьбе сохраняет пов�
   const r = await cr.add({ phrase: 'это в клип' });
   assert.ok(obsCalls.includes('SaveReplayBuffer'));
   assert.equal(r.replaySaved, true);
-  assert.deepEqual(twCalls.find(([n]) => n === 'createClip')[1], { duration: 45 });
+  const cc = twCalls.find(([n]) => n === 'createClip')[1];
+  assert.equal(cc.duration, 45);
+  assert.equal(cc.streamTime, 600000, 'точка конца клипа — время эфира по OBS в момент просьбы');
+  assert.ok(Math.abs(cc.endAt - Date.now()) < 5000);
   assert.equal(r.clip.status, 'processing');
   await new Promise((res) => setTimeout(res, 50));
   assert.equal(r.clip.status, 'ready');
