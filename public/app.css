@@ -91,7 +91,8 @@ main { padding: 12px; display: grid; gap: 12px; }
 }
 .tabbar svg { width: 22px; height: 22px; }
 .badge { position: absolute; top: 8px; left: calc(50% + 6px); width: 9px; height: 9px; border-radius: 50%; background: var(--live); }
-.col { display: contents; }
+.col, .cols { display: contents; }
+.tcol { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 
 @media (max-width: 899px) {
   main { padding-bottom: calc(var(--tabbar-h) + 16px + env(safe-area-inset-bottom)); }
@@ -125,6 +126,29 @@ main { padding: 12px; display: grid; gap: 12px; }
   .col-chat { position: sticky; top: 70px; }
   .chat-card { height: calc(100vh - 90px); }
 }
+
+/* Компьютер с вкладками: вкладки сверху, карточки вкладки в колонках, чат всегда справа */
+@media (min-width: 900px) {
+  body.desk-tabs .tabbar {
+    position: sticky; top: var(--topbar-h, 52px); bottom: auto; z-index: 9;
+    display: flex; gap: 4px; height: auto; padding: 8px 12px 0;
+    background: rgba(14, 14, 16, .92); border: 0; border-bottom: 1px solid var(--line);
+  }
+  body.desk-tabs .tabbar button {
+    flex-direction: row; gap: 8px; font-size: 14px; font-weight: 600; padding: 10px 16px 12px;
+    border-bottom: 2px solid transparent; margin-bottom: -1px;
+  }
+  body.desk-tabs .tabbar svg { width: 18px; height: 18px; }
+  body.desk-tabs .tabbar button:hover { color: var(--text); }
+  body.desk-tabs .tabbar button.active { color: var(--accent-2); border-bottom-color: var(--accent); }
+  body.desk-tabs .tabbar [data-tab="chat"] { display: none; }
+  body.desk-tabs main { grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); }
+  body.desk-tabs .cols { display: grid; grid-template-columns: repeat(var(--tcols, 1), minmax(0, 1fr)); gap: 12px; align-items: start; min-width: 0; }
+  body.desk-tabs .col:not(.col-chat) { display: none; }
+  body.desk-tabs .col-chat { display: block; position: sticky; top: calc(var(--topbar-h, 52px) + 58px); }
+  body.desk-tabs .chat-card { height: calc(100vh - var(--topbar-h, 52px) - 82px); }
+}
+@media (min-width: 1300px) { body.desk-tabs main { grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); } }
 
 /* ---------- Кнопки ---------- */
 .btn {

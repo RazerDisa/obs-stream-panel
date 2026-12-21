@@ -155,6 +155,7 @@ function onMessage(m) {
       renderDeck();
       renderTts();
       renderMod();
+      setTimeout(layoutDesk, 300); // данные пришли — карточки выросли, раскладываем по колонкам заново
       break;
     case 'macros': S.macros = m.macros; S.pages = m.pages || S.pages; renderDeck(); break;
     case 'macroStates': updateMacroStates(m.states); break;
@@ -1115,14 +1116,52 @@ if (APP) {
   $('#app-open-data').addEventListener('click', () => APP.openData());
 }
 
-// ---------- Вкладки (телефон) ----------
+// ---------- Вкладки: на телефоне внизу, на компьютере сверху (или всё на одной странице) ----------
+
+const deskMQ = matchMedia('(min-width: 900px)');
+const deskMode = () => localStorage.getItem('deskLayout') || 'tabs';
+// Карточки и их исходные колонки — чтобы вернуть на место при выходе из режима вкладок
+const CARDS = [...document.querySelectorAll('main .col:not(.col-chat) > .card')].map((el) => ({ el, home: el.parentElement }));
 
 function setTab(tab) {
+  if (tab === 'chat' && deskMQ.matches && deskMode() === 'tabs') tab = 'live'; // на ПК чат и так виден
   document.body.dataset.tab = tab;
   localStorage.setItem('tab', tab);
+  for (const b of document.querySelectorAll('.tabbar button')) b.classList.toggle('active', b.dataset.tab === tab);
   if (tab === 'chat') { $('#chat-badge').hidden = true; scrollChat(true); }
+  layoutDesk();
 }
+
+// Раскладывает карточки выбранной вкладки по колонкам: каждую — в самую короткую колонку
+function layoutDesk() {
+  const tabs = deskMQ.matches && deskMode() === 'tabs';
+  document.body.classList.toggle('desk-tabs', tabs);
+  const cols = $('main .cols');
+  for (const c of CARDS) if (c.el.parentElement !== c.home) c.home.append(c.el);
+  cols.querySelectorAll('.tcol').forEach((x) => x.remove());
+  if (!tabs) return;
+  document.documentElement.style.setProperty('--topbar-h', `${$('.topbar').offsetHeight}px`);
+  const tab = document.body.dataset.tab;
+  const shown = CARDS.filter((c) => c.el.dataset.sec === tab);
+  const n = Math.max(1, Math.min(shown.length, Math.floor(cols.clientWidth / 440) || 1, 3));
+  cols.style.setProperty('--tcols', n);
+  const tcols = Array.from({ length: n }, () => h('div', { class: 'tcol' }));
+  cols.append(...tcols);
+  for (const c of shown) {
+    const target = tcols.reduce((a, b) => (b.offsetHeight < a.offsetHeight ? b : a));
+    target.append(c.el);
+  }
+}
+
+let layoutTimer = null;
+addEventListener('resize', () => { clearTimeout(layoutTimer); layoutTimer = setTimeout(layoutDesk, 150); });
+deskMQ.addEventListener('change', () => setTab(document.body.dataset.tab));
+
 for (const b of document.querySelectorAll('.tabbar button')) b.addEventListener('click', () => setTab(b.dataset.tab));
+for (const r of document.querySelectorAll('[name=deskLayout]')) {
+  r.addEventListener('change', () => { localStorage.setItem('deskLayout', r.value); setTab(document.body.dataset.tab); });
+}
+$(`#desk-${deskMode()}`).checked = true;
 setTab(localStorage.getItem('tab') || 'live');
 
 // ---------- Текстовые источники ----------
