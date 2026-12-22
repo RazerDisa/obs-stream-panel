@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AutoCategory, parseObsWindow, searchQuery, autoPick, JUST_CHATTING } from '../lib/auto-category.js';
+import { AutoCategory, parseObsWindow, searchQuery, autoPick } from '../lib/auto-category.js';
 
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'autocat-')), 'auto-category.json');
 
@@ -185,15 +185,54 @@ test('«не менять для этой игры» и «вернуть»', asy
   assert.equal(tw.channel.gameName, 'Just Chatting', 'после «вернуть» не меняет обратно');
 });
 
-test('игры нет — через N минут «Общение»', async () => {
-  const scenes = { 'Игра': { items: [] }, inputs: {} };
-  const { a, tw, advance } = make({ scenes, idle: JUST_CHATTING, idleMinutes: 5 });
+test('в кадре только картинка, камера или моделька — «Общение» через минуту', async () => {
+  const cases = [
+    [],
+    [{ sourceName: 'Фон', inputKind: 'image_source', sceneItemEnabled: true }, { sourceName: 'Моделька', inputKind: 'spout_capture', sceneItemEnabled: true }],
+    [{ sourceName: 'Фон', inputKind: 'image_source', sceneItemEnabled: true }, { sourceName: 'VSeeFace', inputKind: 'game_capture', sceneItemEnabled: true }],
+    [{ sourceName: 'Камера', inputKind: 'dshow_input', sceneItemEnabled: true }, { sourceName: 'Модель', inputKind: 'window_capture', sceneItemEnabled: true }],
+  ];
+  for (const items of cases) {
+    const scenes = { 'Игра': { items }, inputs: {
+      VSeeFace: { capture_mode: 'window', window: 'VSeeFace:UnityWndClass:VSeeFace.exe' },
+      'Модель': { window: 'VTube Studio:UnityWndClass:VTube Studio.exe' },
+    } };
+    const { a, tw, notices, advance } = make({ scenes });
+    tw.channel = { gameId: '27471', gameName: 'Minecraft' };
+    await a.tick();
+    assert.equal(a.current.exe, '#desktop', JSON.stringify(items));
+    advance(30_000); await a.tick();
+    assert.equal(tw.channel.gameName, 'Minecraft', 'меньше минуты — не меняет');
+    advance(31_000); await a.tick();
+    assert.equal(tw.channel.gameName, 'Just Chatting', JSON.stringify(items));
+    assert.equal(a.pending, null, 'программу модельки не принимает за игру');
+    assert.ok(!tw.calls.some(([n]) => n === 'searchCategories'));
+    assert.ok(!notices.some((n) => /Новая игра/.test(n)));
+  }
+});
+
+test('OBS не подключён — ничего не меняет', async () => {
+  const { a, tw, advance } = make();
+  a.obs.connected = false;
   tw.channel = { gameId: '27471', gameName: 'Minecraft' };
-  await a.tick();
-  advance(4 * 60_000); await a.tick();
+  await a.tick(); advance(120_000); await a.tick();
+  assert.equal(a.current, null);
+  assert.equal(tw.calls.length, 0);
+});
+
+test('после «Общения» вернулся в игру — снова категория игры', async () => {
+  const { a, tw, advance } = make();
+  const items = a.obs.call.bind(a.obs);
+  let game = true;
+  a.obs.call = async (type, data) => (!game && type === 'GetSceneItemList' ? { sceneItems: [] } : items(type, data));
+  await a.tick(); advance(61_000); await a.tick();
   assert.equal(tw.channel.gameName, 'Minecraft');
-  advance(61_000); await a.tick();
+  game = false;
+  await a.tick(); advance(61_000); await a.tick();
   assert.equal(tw.channel.gameName, 'Just Chatting');
+  game = true;
+  await a.tick(); advance(61_000); await a.tick();
+  assert.equal(tw.channel.gameName, 'Minecraft');
 });
 
 test('захват экрана: игра находится среди запущенных программ (только известные)', async () => {

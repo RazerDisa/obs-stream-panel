@@ -2889,7 +2889,7 @@ function renderAutoCategory() {
 
   if (!S.twitch?.loggedIn) parts.push(h('div', { class: 'empty' }, 'Войдите в Twitch, чтобы панель меняла категорию сама.'));
   else if (!s.enabled) {
-    parts.push(h('p', { class: 'muted' }, 'Панель смотрит, какую игру захватывает OBS («Захват игры» или «Захват окна» в текущей сцене), и сама меняет категорию на Twitch. Браузер или рабочий стол в кадре — «Общение». Спросит только если на Twitch несколько похожих категорий.'));
+    parts.push(h('p', { class: 'muted' }, 'Панель смотрит, какую игру захватывает OBS («Захват игры» или «Захват окна» в текущей сцене), и сама меняет категорию на Twitch. Нет игры в кадре (браузер, картинка, моделька) — «Общение». Спросит только если на Twitch несколько похожих категорий.'));
   } else {
     const cur = st.current;
     const map = cur && (cur.exe === '#desktop' ? { category: s.desktop } : st.mappings.find((m) => m.exe === cur.exe));
@@ -2897,7 +2897,7 @@ function renderAutoCategory() {
       h('div', null, h('small', { class: 'muted' }, 'На стриме'), h('b', null, cur ? gameName(cur) : '—'),
         cur ? h('small', { class: 'muted' }, cur.exe === '#desktop' ? cur.source : `${cur.exe} · ${cur.source}`) : h('small', { class: 'muted' }, 'игра не найдена в сцене OBS')),
       h('div', null, h('small', { class: 'muted' }, 'Категория Twitch'), h('b', null, nowCat || '—'),
-        map ? h('small', { class: 'muted' }, map.category ? `${cur.exe === '#desktop' ? 'для браузера и рабочего стола' : 'для этой игры'}: ${map.category.name}` : 'не меняется') : null)));
+        map ? h('small', { class: 'muted' }, map.category ? `${cur.exe === '#desktop' ? 'когда игры нет' : 'для этой игры'}: ${map.category.name}` : 'не меняется') : null)));
   }
 
   // Новая игра: какую категорию ставить
@@ -2955,20 +2955,13 @@ function renderAutoCategory() {
       toast(`${exe} → ${addCat.name}`, 'ok');
     }) }, 'Добавить'));
 
-  const idlePick = categoryPicker((c) => ac('settings', { settings: { idle: c } }).catch(toastErr), s.idle ? s.idle.name : 'Не менять');
   const deskPick = categoryPicker((c) => ac('settings', { settings: { desktop: c } }).catch(toastErr), s.desktop ? s.desktop.name : 'Не менять');
   parts.push(h('details', { class: 'ac-more' }, h('summary', null, `Настройки и игры (${st.mappings.length})`),
-    h('div', { class: 'inline' },
-      h('label', { class: 'field' }, h('span', null, 'Менять, когда игра идёт дольше, с'), num('minSeconds', 15, 1800)),
-      h('label', { class: 'field' }, h('span', null, 'Нет захвата дольше, мин'), num('idleMinutes', 1, 120))),
-    h('div', { class: 'field' }, h('span', null, 'В кадре браузер или рабочий стол'),
+    h('label', { class: 'field' }, h('span', null, 'Менять, когда игра (или её отсутствие) держится дольше, с'), num('minSeconds', 15, 1800)),
+    h('div', { class: 'field' }, h('span', null, 'Когда в кадре нет игры: браузер, рабочий стол, картинка, камера, VTuber-моделька'),
       h('div', { class: 'inline' }, deskPick,
         s.desktop?.id !== '509658' ? h('button', { class: 'btn small', type: 'button', title: 'Поставить «Общение» (Just Chatting)', onclick: act(() => ac('settings', { settings: { desktop: { id: '509658', name: 'Just Chatting' } } })) }, 'Общение') : null,
         s.desktop ? h('button', { class: 'btn small', type: 'button', onclick: act(() => ac('settings', { settings: { desktop: null } })) }, 'Не менять') : null)),
-    h('div', { class: 'field' }, h('span', null, 'В сцене нет никакого захвата'),
-      h('div', { class: 'inline' }, idlePick,
-        h('button', { class: 'btn small', type: 'button', title: 'Поставить «Общение» (Just Chatting)', onclick: act(() => ac('settings', { settings: { idle: { id: '509658', name: 'Just Chatting' } } })) }, 'Общение'),
-        s.idle ? h('button', { class: 'btn small', type: 'button', onclick: act(() => ac('settings', { settings: { idle: null } })) }, 'Не менять') : null)),
     chk('onlyLive', 'Только во время эфира'),
     st.platformProcesses ? chk('useProcesses', 'Если в сцене нет захвата игры — искать среди запущенных программ (только игры из списка)') : null,
     chk('announce', 'Писать в чат о смене игры'),
