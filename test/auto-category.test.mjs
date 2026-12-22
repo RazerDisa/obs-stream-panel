@@ -74,7 +74,7 @@ test('окно из настроек OBS: заголовок с «:» и про�
 
 test('что искать в категориях Twitch', () => {
   assert.equal(searchQuery({ exe: 'javaw.exe', title: 'Minecraft 1.20.1: Survival' }), 'Minecraft');
-  assert.equal(searchQuery({ exe: 'Cyberpunk2077.exe', title: 'Cyberpunk 2077 (C) 2020 by CD Projekt RED' }), 'Cyberpunk 2077 (C) 2020 by CD Projekt RED');
+  assert.equal(searchQuery({ exe: 'Cyberpunk2077.exe', title: 'Cyberpunk 2077 (C) 2020 by CD Projekt RED' }), 'Cyberpunk 2077');
   assert.equal(searchQuery({ exe: 'RDR2.exe', title: 'Red Dead Redemption 2 - DirectX 12' }), 'Red Dead Redemption 2');
   assert.equal(searchQuery({ exe: 'HollowKnight-Win64-Shipping.exe', title: '' }), 'HollowKnight');
 });
@@ -326,4 +326,40 @@ test('сцена привязана к «Общению» — сразу, даж
   assert.equal(tw.channel.gameName, 'GTA V');
   // сохранилось
   assert.ok(JSON.parse(fs.readFileSync(a.path, 'utf8')).settings.scenes['Общение']);
+});
+
+test('RimWorld: окно «RimWorld by Ludeon Studios» → категория RimWorld без вопроса', async () => {
+  assert.equal(searchQuery({ exe: 'rimworldwin64.exe', title: 'RimWorld by Ludeon Studios' }), 'RimWorld');
+  assert.equal(searchQuery({ exe: 'rimworldwin64.exe', title: '' }), 'rimworld');
+  assert.equal(autoPick('RimWorld by Ludeon Studios', [{ name: 'RimWorld: Odyssey' }, { name: 'RimWorld' }, { name: 'Rim' }]).name, 'RimWorld');
+  const scenes = { 'Игра': { items: [{ sourceName: 'Игра', inputKind: 'game_capture', sceneItemEnabled: true }] },
+    inputs: { 'Игра': { capture_mode: 'window', window: 'RimWorld by Ludeon Studios:UnityWndClass:RimWorldWin64.exe' } } };
+  const { a, tw } = make({ scenes, gameSeconds: 0 });
+  tw.search = (q) => (/rimworld/i.test(q) ? [{ id: '394568', name: 'RimWorld', art: '' }, { id: '7', name: 'RimWorld: Odyssey', art: '' }] : []);
+  const orig = tw.action.bind(tw);
+  tw.action = async (n, p) => { const r = await orig(n, p); if (n === 'updateChannel') tw.channel.gameName = p.gameId === '394568' ? 'RimWorld' : tw.channel.gameName; return r; };
+  await a.tick();
+  assert.equal(a.pending, null);
+  assert.equal(tw.channel.gameName, 'RimWorld');
+});
+
+test('по заголовку не нашлось — ищет по имени программы', async () => {
+  const scenes = { 'Игра': { items: [{ sourceName: 'Игра', inputKind: 'game_capture', sceneItemEnabled: true }] },
+    inputs: { 'Игра': { capture_mode: 'window', window: 'Главное меню:UnityWndClass:hollow_knight.exe' } } };
+  const { a, tw } = make({ scenes, gameSeconds: 0 });
+  await a.tick();
+  assert.equal(tw.channel.gameName, 'Hollow Knight');
+});
+
+test('игру заметили до эфира — категория меняется, когда эфир начался', async () => {
+  const { a, tw, advance } = make({ gameSeconds: 0 });
+  tw.stream = { live: false };
+  await a.tick();
+  assert.equal(tw.channel.gameName, 'Just Chatting');
+  assert.equal(a.public().waiting, 'live', 'карточка объясняет, почему ждёт');
+  advance(10_000); await a.tick();
+  tw.stream = { live: true };
+  await a.tick();
+  assert.equal(tw.channel.gameName, 'Minecraft');
+  assert.equal(a.public().waiting, null);
 });

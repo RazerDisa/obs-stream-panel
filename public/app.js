@@ -2942,6 +2942,7 @@ function renderAutoCategory() {
       h('span', null, `Сменено: ${st.last.from ? `${st.last.from.name} → ` : ''}${st.last.to.name}`),
       st.last.from ? h('button', { class: 'btn small', type: 'button', onclick: act(async () => { await ac('undo'); toast('Категория возвращена', 'ok'); }) }, '↩ Вернуть') : null));
   }
+  if (st.waiting === 'live' && s.enabled) parts.push(h('p', { class: 'muted' }, '⏳ Эфир не идёт — категория сменится, как только начнётся эфир. Менять и без эфира: «Настройки и игры» → снять «Только во время эфира».'));
   if (st.error) parts.push(h('p', { class: 'ac-error' }, st.error));
 
   // Настройки и список игр
