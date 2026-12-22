@@ -2889,15 +2889,15 @@ function renderAutoCategory() {
 
   if (!S.twitch?.loggedIn) parts.push(h('div', { class: 'empty' }, 'Войдите в Twitch, чтобы панель меняла категорию сама.'));
   else if (!s.enabled) {
-    parts.push(h('p', { class: 'muted' }, 'Панель смотрит, какую игру захватывает OBS («Захват игры» или «Захват окна» в текущей сцене), и сама меняет категорию на Twitch. В первый раз спросит, какую категорию ставить для игры.'));
+    parts.push(h('p', { class: 'muted' }, 'Панель смотрит, какую игру захватывает OBS («Захват игры» или «Захват окна» в текущей сцене), и сама меняет категорию на Twitch. Браузер или рабочий стол в кадре — «Общение». Спросит только если на Twitch несколько похожих категорий.'));
   } else {
     const cur = st.current;
-    const map = cur && st.mappings.find((m) => m.exe === cur.exe);
+    const map = cur && (cur.exe === '#desktop' ? { category: s.desktop } : st.mappings.find((m) => m.exe === cur.exe));
     parts.push(h('div', { class: 'ac-now' },
       h('div', null, h('small', { class: 'muted' }, 'На стриме'), h('b', null, cur ? gameName(cur) : '—'),
-        cur ? h('small', { class: 'muted' }, `${cur.exe} · ${cur.source}`) : h('small', { class: 'muted' }, 'игра не найдена в сцене OBS')),
+        cur ? h('small', { class: 'muted' }, cur.exe === '#desktop' ? cur.source : `${cur.exe} · ${cur.source}`) : h('small', { class: 'muted' }, 'игра не найдена в сцене OBS')),
       h('div', null, h('small', { class: 'muted' }, 'Категория Twitch'), h('b', null, nowCat || '—'),
-        map ? h('small', { class: 'muted' }, map.category ? `для этой игры: ${map.category.name}` : 'для этой игры не меняется') : null)));
+        map ? h('small', { class: 'muted' }, map.category ? `${cur.exe === '#desktop' ? 'для браузера и рабочего стола' : 'для этой игры'}: ${map.category.name}` : 'не меняется') : null)));
   }
 
   // Новая игра: какую категорию ставить
@@ -2909,7 +2909,7 @@ function renderAutoCategory() {
     });
     parts.push(h('div', { class: 'ac-pending' },
       h('b', null, `Обнаружена игра: ${gameName(p)}`),
-      h('small', { class: 'muted' }, `${p.exe}. Какую категорию Twitch ставить, когда она на стриме?`),
+      h('small', { class: 'muted' }, p.suggestions.length ? `${p.exe}. На Twitch несколько похожих категорий — какую ставить, когда эта игра на стриме?` : `${p.exe}. Категория «${p.query}» на Twitch не найдена — найдите её вручную.`),
       h('div', { class: 'ac-sugg' }, ...p.suggestions.map((g) => h('button', { class: 'btn small', type: 'button', onclick: choose({ id: g.id, name: g.name }) },
         g.art ? h('img', { src: g.art.replace('52x72', '28x38'), alt: '', loading: 'lazy', onerror: (e) => e.target.remove() }) : null, g.name))),
       categoryPicker((c) => choose(c)(), p.suggestions.length ? 'Другая категория…' : 'Найти категорию Twitch…'),
@@ -2929,7 +2929,7 @@ function renderAutoCategory() {
   const num = (key, min, max) => h('input', { type: 'number', min, max, value: s[key], onchange: act((e) => ac('settings', { settings: { [key]: Number(e.target.value) } })) });
   const chk = (key, label) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s[key], onchange: act((e) => ac('settings', { settings: { [key]: e.target.checked } })) }), label);
   const games = st.mappings.length ? st.mappings.map((m) => h('div', { class: 'bot-row' },
-    h('div', { class: 'bot-main' }, h('b', null, m.title || m.exe, h('small', null, ` ${m.exe}`)), h('span', null, m.category ? `→ ${m.category.name}` : 'не менять категорию')),
+    h('div', { class: 'bot-main' }, h('b', null, m.title || m.exe, h('small', null, ` ${m.exe}`)), h('span', null, m.category ? `→ ${m.category.name}${m.auto ? ' (выбрано автоматически)' : ''}` : 'не менять категорию')),
     h('button', { class: 'btn small', type: 'button', title: 'Убрать игру из списка — панель спросит заново', onclick: act(() => ac('remove', { exe: m.exe })) }, '✕')))
     : [h('div', { class: 'empty' }, 'Пока пусто: игры добавятся, когда панель их обнаружит.')];
 
@@ -2956,11 +2956,16 @@ function renderAutoCategory() {
     }) }, 'Добавить'));
 
   const idlePick = categoryPicker((c) => ac('settings', { settings: { idle: c } }).catch(toastErr), s.idle ? s.idle.name : 'Не менять');
+  const deskPick = categoryPicker((c) => ac('settings', { settings: { desktop: c } }).catch(toastErr), s.desktop ? s.desktop.name : 'Не менять');
   parts.push(h('details', { class: 'ac-more' }, h('summary', null, `Настройки и игры (${st.mappings.length})`),
     h('div', { class: 'inline' },
       h('label', { class: 'field' }, h('span', null, 'Менять, когда игра идёт дольше, с'), num('minSeconds', 15, 1800)),
-      h('label', { class: 'field' }, h('span', null, 'Игры нет дольше, мин'), num('idleMinutes', 1, 120))),
-    h('div', { class: 'field' }, h('span', null, 'Категория, когда игры нет'),
+      h('label', { class: 'field' }, h('span', null, 'Нет захвата дольше, мин'), num('idleMinutes', 1, 120))),
+    h('div', { class: 'field' }, h('span', null, 'В кадре браузер или рабочий стол'),
+      h('div', { class: 'inline' }, deskPick,
+        s.desktop?.id !== '509658' ? h('button', { class: 'btn small', type: 'button', title: 'Поставить «Общение» (Just Chatting)', onclick: act(() => ac('settings', { settings: { desktop: { id: '509658', name: 'Just Chatting' } } })) }, 'Общение') : null,
+        s.desktop ? h('button', { class: 'btn small', type: 'button', onclick: act(() => ac('settings', { settings: { desktop: null } })) }, 'Не менять') : null)),
+    h('div', { class: 'field' }, h('span', null, 'В сцене нет никакого захвата'),
       h('div', { class: 'inline' }, idlePick,
         h('button', { class: 'btn small', type: 'button', title: 'Поставить «Общение» (Just Chatting)', onclick: act(() => ac('settings', { settings: { idle: { id: '509658', name: 'Just Chatting' } } })) }, 'Общение'),
         s.idle ? h('button', { class: 'btn small', type: 'button', onclick: act(() => ac('settings', { settings: { idle: null } })) }, 'Не менять') : null)),
