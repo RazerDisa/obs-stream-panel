@@ -1,7 +1,7 @@
 {
   "name": "obs-stream-panel",
   "productName": "Stream Panel",
-  "version": "1.6.2",
+  "version": "1.6.3",
   "description": "Панель управления стримом: OBS + Twitch. Работает в браузере, на телефоне и как док в OBS.",
   "author": "RazerDisa",
   "homepage": "https://github.com/RazerDisa/obs-stream-panel",

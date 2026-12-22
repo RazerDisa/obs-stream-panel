@@ -78,13 +78,19 @@
       { key: 'delaySeconds', label: 'Задержка перед озвучкой, с', type: 'number', desc: 'Модераторы успеют удалить плохое сообщение — оно не прозвучит.' },
       { key: 'syncModeration', label: 'Синхронизация с модерацией', type: 'bool', desc: 'Удалённые сообщения, таймауты и баны убираются из очереди (и прерываются).' },
     ] },
+    { title: 'Не перебивать стримера', fields: [
+      { key: 'waitSilence', label: 'Ждать, пока стример замолчит', type: 'bool', desc: 'Озвучка не начинается, пока вы говорите. Уровень микрофона берётся из OBS — панель должна быть подключена к OBS.' },
+      { key: 'silenceSeconds', label: 'Пауза в речи, с', type: 'number', desc: 'Сколько секунд нужно молчать, чтобы началось следующее сообщение.' },
+      { key: 'silenceMic', label: 'Микрофон в OBS', type: 'mic', desc: 'Источник звука с вашим голосом.' },
+      { key: 'silenceDb', label: 'Порог голоса, дБ', type: 'number', desc: 'Громче — считается, что вы говорите. Если озвучка долго не начинается из-за фонового шума — поставьте выше (например, −30). Если начинается поверх тихой речи — ниже (например, −50).' },
+    ] },
     { title: 'Чтение', fields: [
       { key: 'defaultVoice', label: 'Голос по умолчанию', type: 'voice' },
       { key: 'edgeFallback', label: 'Если Edge не отвечает', type: 'select', options: [['auto', 'Azure (если есть ключ), иначе Google'], ['google', 'Голос Google'], ['azure', 'Голос Azure (нужен ключ)'], ['none', 'Голос браузера']], desc: 'Edge — бесплатный сервис Microsoft, и он иногда обрывает соединение. Панель повторяет запрос, а если не помогло — читает сообщение этим движком.' },
       { key: 'detectLanguage', label: 'Русский + английский', type: 'bool', desc: 'Английские слова читаются английским голосом, русские — русским. Настраивается во вкладке «Голоса».' },
       { key: 'readUsername', label: 'Читать ник', type: 'bool' },
       { key: 'usernameTemplate', label: 'Шаблон', type: 'text', desc: '{user} — ник, {text} — сообщение.' },
-      { key: 'chime', label: 'Звук перед сообщением', type: 'bool' },
+      { key: 'chime', label: 'Звук перед сообщением', type: 'bool', desc: 'Короткий сигнал перед каждым сообщением. По умолчанию выключен.' },
       { key: 'showSubtitles', label: 'Текст сообщения на экране', type: 'bool', desc: 'Показывать в плеере OBS ник и текст, пока сообщение озвучивается.' },
     ] },
     { title: 'Фильтры', fields: [
@@ -264,6 +270,8 @@
       else if (el.type === 'password') el.placeholder = S[key + 'Set'] ? '•••••••• (сохранён)' : (el.dataset.ph || '');
       else el.value = v ?? '';
     });
+    $$('.micSelect').forEach((sel) => { sel.dataset.k = ''; });
+    fillMicSelect();
   }
 
   // ---------------- Настройки ----------------
@@ -280,6 +288,8 @@
         } else if (f.type === 'select' || f.type === 'voice') {
           input = h('select', { id, 'data-key': f.key, class: f.type === 'voice' ? 'voiceSelect' : '', 'data-with-default': f.withDefault ? '1' : null, onchange: (e) => update({ [f.key]: e.target.value }) },
             (f.options || []).map(([v, l]) => h('option', { value: v }, l)));
+        } else if (f.type === 'mic') {
+          input = h('select', { id, 'data-key': f.key, class: 'micSelect', onchange: (e) => update({ [f.key]: e.target.value }) });
         } else if (f.type === 'list') {
           input = h('textarea', { id, rows: 4, 'data-key': f.key, onchange: (e) => update({ [f.key]: e.target.value.split(/[\n,]/).map((x) => x.trim()).filter(Boolean) }) });
         } else {
@@ -336,8 +346,23 @@
   const srcTag = (src) => ({ reward: h('span', { class: 'tag reward' }, 'баллы'), bits: h('span', { class: 'tag bits' }, 'битсы'), test: h('span', { class: 'tag' }, 'тест'), sub: h('span', { class: 'tag reward' }, 'подписка'), resub: h('span', { class: 'tag reward' }, 'подписка'), subgift: h('span', { class: 'tag reward' }, 'подарок'), submysterygift: h('span', { class: 'tag reward' }, 'подарки'), follow: h('span', { class: 'tag reward' }, 'фоллов'), cheer: h('span', { class: 'tag bits' }, 'битсы'), raid: h('span', { class: 'tag bits' }, 'рейд'), replay: h('span', { class: 'tag' }, 'повтор') }[src] || null);
   const time = (t) => new Date(t).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
+  function fillMicSelect() {
+    const m = state.mic || {};
+    const want = S.silenceMic || '';
+    const names = [...new Set([...(m.inputs || []), want].filter(Boolean))];
+    const key = JSON.stringify([names, want, m.name]);
+    $$('.micSelect').forEach((sel) => {
+      if (sel.dataset.k === key || document.activeElement === sel) return;
+      sel.dataset.k = key;
+      sel.replaceChildren(h('option', { value: '' }, `Найти автоматически${!want && m.name ? ` (${m.name})` : ''}`),
+        ...names.map((n) => h('option', { value: n }, n)));
+      sel.value = want;
+    });
+  }
+
   function renderState() {
     renderMiniBar();
+    fillMicSelect();
     const c = state.chat || {};
     const cb = $('#chatBadge');
     cb.className = 'badge ' + ({ connected: 'ok', connecting: 'mid', reconnecting: 'mid' }[c.status] || 'bad');
@@ -353,7 +378,8 @@
       cur.append(...[h('span', { class: 'who' }, state.current.displayName), srcTag(state.current.source), h('span', { class: 'tag' }, state.current.voiceId), h('div', {}, state.current.text)].filter(Boolean));
     } else {
       cur.classList.add('empty');
-      cur.textContent = S.paused ? 'Пауза' : state.players ? 'Тишина' : 'Плеер не подключён — очередь ждёт';
+      cur.textContent = S.paused ? 'Пауза' : !state.players ? 'Плеер не подключён — очередь ждёт'
+        : state.mic?.waiting ? `🎙 Вы говорите — сообщение прозвучит после паузы ${S.silenceSeconds} с` : 'Тишина';
     }
 
     $('#queueCount').textContent = state.queue?.length ? `(${state.queue.length})` : '';
