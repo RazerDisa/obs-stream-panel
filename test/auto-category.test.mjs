@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AutoCategory, parseObsWindow, searchQuery, autoPick } from '../lib/auto-category.js';
+import { AutoCategory, parseObsWindow, searchQuery, autoPick, JUST_CHATTING } from '../lib/auto-category.js';
 
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'autocat-')), 'auto-category.json');
 
@@ -300,4 +300,30 @@ test('старые настройки: прежняя задержка 60 с н�
   const a = new AutoCategory({ path: p, obs: fakeObs(minecraftScene()), twitch: fakeTwitch(), procs: async () => [] });
   assert.equal(a.settings.gameSeconds, 0);
   assert.equal(a.settings.enabled, true);
+});
+
+test('сцена привязана к «Общению» — сразу, даже если в кадре игра; вернулись — категория игры', async () => {
+  const { a, tw, advance } = make({ gameSeconds: 0, desktopSeconds: 60 });
+  await a.tick();
+  assert.equal(tw.channel.gameName, 'Minecraft');
+  a.setSettings({ scenes: { 'Общение': JUST_CHATTING, '': JUST_CHATTING, 'Плохая': { id: '' } } });
+  assert.deepEqual(Object.keys(a.settings.scenes), ['Общение'], 'пустые и битые привязки отбрасываются');
+  // в сцене «Общение» тот же захват игры — всё равно Just Chatting, без задержки
+  a.obs.scene = 'Общение';
+  const call = a.obs.call.bind(a.obs);
+  a.obs.call = async (type, data) => call(type, type === 'GetSceneItemList' && data.sceneName === 'Общение' ? { sceneName: 'Игра' } : data);
+  await a.tick();
+  assert.equal(tw.channel.gameName, 'Just Chatting');
+  assert.equal(a.current.source, 'привязка сцены');
+  a.obs.scene = 'Игра';
+  await a.tick();
+  assert.equal(tw.channel.gameName, 'Minecraft');
+  advance(1000);
+  // стример руками поменял на сцене «Общение» — панель не спорит
+  a.obs.scene = 'Общение'; await a.tick();
+  tw.channel = { gameId: '32982', gameName: 'GTA V' };
+  advance(30_000); await a.tick();
+  assert.equal(tw.channel.gameName, 'GTA V');
+  // сохранилось
+  assert.ok(JSON.parse(fs.readFileSync(a.path, 'utf8')).settings.scenes['Общение']);
 });

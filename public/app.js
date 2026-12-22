@@ -268,6 +268,8 @@ async function loadScenes() {
   S.program = r.currentProgramSceneName;
   S.preview = r.currentPreviewSceneName;
   renderScenes();
+  const k = S.scenes.join('\n');
+  if (k !== S.autoCatScenes) { S.autoCatScenes = k; renderAutoCategory(); }
 }
 
 async function loadStudio() {
@@ -2869,6 +2871,23 @@ function categoryPicker(onPick, placeholder = 'Найти категорию Twi
 
 const gameName = (g) => g.title || g.exe;
 
+/** Добавить привязку «сцена → категория» (по умолчанию «Общение») */
+function sceneAdd(s) {
+  const free = (S.scenes || []).filter((n) => !s.scenes[n]);
+  const sel = h('select', null, ...(free.length ? free.map((n) => h('option', { value: n }, n)) : [h('option', { value: '' }, S.obs?.connected === false ? 'OBS не подключён' : 'Нет свободных сцен')]));
+  const guess = free.find((n) => /общ|chat|чат|разговор|болта|talk/i.test(n));
+  if (guess) sel.value = guess;
+  let category = { id: '509658', name: 'Just Chatting' };
+  return h('div', { class: 'ac-add' },
+    h('div', { class: 'inline' }, h('label', { class: 'field' }, h('span', null, 'Сцена'), sel),
+      h('div', { class: 'field' }, h('span', null, 'Категория'), categoryPicker((c) => { category = c; }, 'Just Chatting (Общение)'))),
+    h('button', { class: 'btn small primary', type: 'button', onclick: act(async () => {
+      if (!sel.value) throw new Error('Выберите сцену OBS');
+      await ac('settings', { settings: { scenes: { ...s.scenes, [sel.value]: category } } });
+      toast(`Сцена «${sel.value}» → ${category.name}`, 'ok');
+    }) }, 'Привязать сцену'));
+}
+
 function renderAutoCategory() {
   const box = $('#autocat');
   if (!box) return;
@@ -2892,12 +2911,12 @@ function renderAutoCategory() {
     parts.push(h('p', { class: 'muted' }, 'Панель смотрит, какую игру захватывает OBS («Захват игры» или «Захват окна» в текущей сцене), и сама меняет категорию на Twitch. Нет игры в кадре (браузер, картинка, моделька) — «Общение». Спросит только если на Twitch несколько похожих категорий.'));
   } else {
     const cur = st.current;
-    const map = cur && (cur.exe === '#desktop' ? { category: s.desktop } : st.mappings.find((m) => m.exe === cur.exe));
+    const map = cur && (cur.exe === '#desktop' ? { category: s.desktop } : cur.exe.startsWith('#scene:') ? { category: s.scenes[cur.title.slice(7, -1)] } : st.mappings.find((m) => m.exe === cur.exe));
     parts.push(h('div', { class: 'ac-now' },
       h('div', null, h('small', { class: 'muted' }, 'На стриме'), h('b', null, cur ? gameName(cur) : '—'),
-        cur ? h('small', { class: 'muted' }, cur.exe === '#desktop' ? cur.source : `${cur.exe} · ${cur.source}`) : h('small', { class: 'muted' }, 'игра не найдена в сцене OBS')),
+        cur ? h('small', { class: 'muted' }, cur.exe.startsWith('#') ? cur.source : `${cur.exe} · ${cur.source}`) : h('small', { class: 'muted' }, 'игра не найдена в сцене OBS')),
       h('div', null, h('small', { class: 'muted' }, 'Категория Twitch'), h('b', null, nowCat || '—'),
-        map ? h('small', { class: 'muted' }, map.category ? `${cur.exe === '#desktop' ? 'когда игры нет' : 'для этой игры'}: ${map.category.name}` : 'не меняется') : null)));
+        map ? h('small', { class: 'muted' }, map.category ? `${cur.exe === '#desktop' ? 'когда игры нет' : cur.exe.startsWith('#scene:') ? 'для этой сцены' : 'для этой игры'}: ${map.category.name}` : 'не меняется') : null)));
   }
 
   // Новая игра: какую категорию ставить
@@ -2964,6 +2983,15 @@ function renderAutoCategory() {
       h('div', { class: 'inline' }, deskPick,
         s.desktop?.id !== '509658' ? h('button', { class: 'btn small', type: 'button', title: 'Поставить «Общение» (Just Chatting)', onclick: act(() => ac('settings', { settings: { desktop: { id: '509658', name: 'Just Chatting' } } })) }, 'Общение') : null,
         s.desktop ? h('button', { class: 'btn small', type: 'button', onclick: act(() => ac('settings', { settings: { desktop: null } })) }, 'Не менять') : null)),
+    h('h3', null, 'Сцены с постоянной категорией'),
+    h('p', { class: 'muted' }, 'На этих сценах категория ставится сразу при переключении, что бы ни было в кадре.'),
+    h('div', { class: 'bot-list' }, ...(Object.keys(s.scenes).length ? Object.entries(s.scenes).map(([name, c]) => h('div', { class: 'bot-row' },
+      h('div', { class: 'bot-main' }, h('b', null, name), h('span', null, `→ ${c.name}`)),
+      h('button', { class: 'btn small', type: 'button', title: 'Убрать привязку', onclick: act(() => {
+        const scenes = { ...s.scenes }; delete scenes[name];
+        return ac('settings', { settings: { scenes } });
+      }) }, '✕'))) : [h('div', { class: 'empty' }, 'Например, сцена «Общение» → Just Chatting.')])),
+    sceneAdd(s),
     chk('onlyLive', 'Только во время эфира'),
     st.platformProcesses ? chk('useProcesses', 'Если в сцене нет захвата игры — искать среди запущенных программ (только игры из списка)') : null,
     chk('announce', 'Писать в чат о смене игры'),
