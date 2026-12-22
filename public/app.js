@@ -2957,7 +2957,9 @@ function renderAutoCategory() {
 
   const deskPick = categoryPicker((c) => ac('settings', { settings: { desktop: c } }).catch(toastErr), s.desktop ? s.desktop.name : 'Не менять');
   parts.push(h('details', { class: 'ac-more' }, h('summary', null, `Настройки и игры (${st.mappings.length})`),
-    h('label', { class: 'field' }, h('span', null, 'Менять, когда игра (или её отсутствие) держится дольше, с'), num('minSeconds', 15, 1800)),
+    h('div', { class: 'inline' },
+      h('label', { class: 'field' }, h('span', null, 'Игра в кадре, с (0 — сразу)'), num('gameSeconds', 0, 1800)),
+      h('label', { class: 'field' }, h('span', null, 'Нет игры в кадре, с'), num('desktopSeconds', 0, 1800))),
     h('div', { class: 'field' }, h('span', null, 'Когда в кадре нет игры: браузер, рабочий стол, картинка, камера, VTuber-моделька'),
       h('div', { class: 'inline' }, deskPick,
         s.desktop?.id !== '509658' ? h('button', { class: 'btn small', type: 'button', title: 'Поставить «Общение» (Just Chatting)', onclick: act(() => ac('settings', { settings: { desktop: { id: '509658', name: 'Just Chatting' } } })) }, 'Общение') : null,

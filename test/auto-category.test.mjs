@@ -61,7 +61,7 @@ function make({ scenes = minecraftScene(), procs = async () => [], ...rest } = {
   const tw = fakeTwitch();
   const a = new AutoCategory({
     path: tmp(), obs: fakeObs(scenes), twitch: tw, now: () => t, procs, notice: (x) => notices.push(x),
-    settings: { enabled: true, minSeconds: 60, ...rest },
+    settings: { enabled: true, gameSeconds: 60, desktopSeconds: 60, ...rest },
   });
   return { a, tw, notices, advance: (ms) => { t += ms; } };
 }
@@ -267,4 +267,37 @@ test('захват игры остался в сцене, а игра закры
   assert.equal(a.current.exe, '#desktop');
   advance(61_000); await a.tick();
   assert.equal(tw.channel.gameName, 'Just Chatting');
+});
+
+test('по умолчанию: игра — сразу, «нет игры» — через минуту', async () => {
+  const { a, tw, advance } = make({ gameSeconds: undefined, desktopSeconds: undefined });
+  a.settings = { ...a.settings, gameSeconds: 0, desktopSeconds: 60 };
+  let game = true;
+  const call = a.obs.call.bind(a.obs);
+  a.obs.call = async (type, data) => (!game && type === 'GetSceneItemList' ? { sceneItems: [] } : call(type, data));
+  await a.tick();
+  assert.equal(tw.channel.gameName, 'Minecraft', 'с первой же проверки');
+  game = false;
+  await a.tick(); advance(30_000); await a.tick();
+  assert.equal(tw.channel.gameName, 'Minecraft', 'короткое переключение сцены не меняет');
+  advance(31_000); await a.tick();
+  assert.equal(tw.channel.gameName, 'Just Chatting');
+});
+
+test('событие OBS — проверка сразу, одновременные проверки не дублируются', async () => {
+  const { a, tw } = make({ gameSeconds: 0 });
+  await Promise.all([a.tick(), a.tick(), a.tick()]);
+  assert.equal(tw.calls.filter(([n]) => n === 'updateChannel').length, 1);
+  a.timer = 1; // как после start()
+  a.poke();
+  assert.ok(a.pokeTimer);
+  clearTimeout(a.pokeTimer);
+});
+
+test('старые настройки: прежняя задержка 60 с не переносится', async () => {
+  const p = tmp();
+  fs.writeFileSync(p, JSON.stringify({ settings: { enabled: true, minSeconds: 60 }, mappings: {} }));
+  const a = new AutoCategory({ path: p, obs: fakeObs(minecraftScene()), twitch: fakeTwitch(), procs: async () => [] });
+  assert.equal(a.settings.gameSeconds, 0);
+  assert.equal(a.settings.enabled, true);
 });
