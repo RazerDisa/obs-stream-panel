@@ -235,6 +235,9 @@ test('клипы на потом: по просьбе сохраняет пов�
   const cc = twCalls.find(([n]) => n === 'createClip')[1];
   assert.equal(cc.duration, 45);
   assert.equal(cc.streamTime, 600000, 'точка конца клипа — время эфира по OBS в момент просьбы');
+  assert.equal(cc.vodOffset, 600, 'и позиция маркера Twitch в записи — точнее всего');
+  assert.equal(cc.liveFallback, false, 'клип «после просьбы» по умолчанию не снимается');
+  assert.ok(twCalls.findIndex(([n]) => n === 'marker') < twCalls.findIndex(([n]) => n === 'createClip'), 'маркер раньше клипа');
   assert.ok(Math.abs(cc.endAt - Date.now()) < 5000);
   assert.equal(r.clip.status, 'processing');
   await new Promise((res) => setTimeout(res, 50));

@@ -52,22 +52,33 @@ test('конец записи ещё не готов — повтор и усп�
   assert.equal(tw.calls.filter((x) => x.path === '/videos/clips').length, 3);
 });
 
-test('записи эфира нет — обычный клип с пояснением', async () => {
+test('точка конца — позиция маркера Twitch, если она есть', async () => {
+  const tw = fake();
+  await tw.action('createClip', { duration: 30, endAt: START + 600_000, streamTime: 590_500, vodOffset: 587 });
+  assert.equal(tw.calls.find((x) => x.path === '/videos/clips').query.vod_offset, 587);
+});
+
+test('записи эфира нет — ошибка с причиной, клип «после просьбы» не снимается', async () => {
   const tw = fake({ vod: false });
+  await assert.rejects(tw.action('createClip', { duration: 30, endAt: START + 600_000 }), /Сохранять прошедшие трансляции/);
+  assert.ok(!tw.calls.some((x) => x.path === '/clips'));
+});
+
+test('стример разрешил запасной вариант — обычный клип с пояснением', async () => {
+  const tw = fake({ vod: false });
+  tw.clipLiveFallback = true;
   const c = await tw.action('createClip', { duration: 30, endAt: START + 600_000 });
   assert.equal(c.source, 'live');
   assert.match(c.fallback, /Сохранять прошедшие трансляции/);
 });
 
-test('нет разрешения — без лишних повторов, обычный клип', async () => {
+test('нет разрешения — без лишних повторов, понятная ошибка', async () => {
   const tw = fake({ vodFails: 9, vodError: 'Missing scope: channel:manage:clips' });
-  const c = await tw.action('createClip', { duration: 30, endAt: START + 600_000 });
+  await assert.rejects(tw.action('createClip', { duration: 30, endAt: START + 600_000 }), /Missing scope/);
   assert.equal(tw.calls.filter((x) => x.path === '/videos/clips').length, 1);
-  assert.equal(c.source, 'live');
-  assert.match(c.fallback, /Missing scope/);
   tw.missingScopes = ['channel:manage:clips'];
-  const c2 = await tw.action('createClip', { duration: 30, endAt: START + 600_000 });
-  assert.match(c2.fallback, /войдите снова/);
+  await assert.rejects(tw.action('createClip', { duration: 30, endAt: START + 600_000 }), /войдите снова/);
+  assert.ok(!tw.calls.some((x) => x.path === '/clips'));
 });
 
 test('без точки конца (старый вызов) — обычный клип', async () => {

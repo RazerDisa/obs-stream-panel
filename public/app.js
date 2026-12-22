@@ -813,7 +813,7 @@ function buildTwitch() {
       h('div', { class: 'who' }, h('b', null, st.user.displayName), info, es),
       h('button', { class: 'btn small', onclick: act(() => tw('logout')) }, 'Выйти')),
     err || '',
-    st.needReauth ? h('p', { class: 'error' }, 'Панели нужны новые разрешения (опросы, прогнозы). Нажмите «Выйти» и войдите снова.') : '',
+    st.needReauth ? h('p', { class: 'error' }, 'Панели нужны новые разрешения Twitch (клипы из записи эфира, опросы, прогнозы). Нажмите «Выйти» и войдите снова — без этого клипы по просьбе не создаются.') : '',
     h('label', { class: 'field' }, h('span', null, 'Название'), counter, title),
     h('div', { class: 'field' }, h('span', null, 'Категория'), cat, suggest),
     h('div', { class: 'tw-actions' }, save, reset),
@@ -2553,6 +2553,8 @@ function setCreqSettings(s) {
   $('#creq-replay').checked = s.replay;
   $('#creq-clip').checked = s.clip;
   $('#creq-len-wrap').hidden = !s.clip;
+  $('#creq-fb-wrap').hidden = !s.clip;
+  $('#creq-fallback').checked = !!s.liveFallback;
   if (document.activeElement !== $('#creq-cliplen')) $('#creq-cliplen').value = s.clipDuration;
 }
 const saveCreq = (patch) => rpc({ type: 'clipRequestsSettings', settings: patch }).catch(toastErr);
@@ -2568,6 +2570,7 @@ $('#creq-clip').addEventListener('change', (e) => {
   saveCreq({ clip: e.target.checked });
 });
 $('#creq-cliplen').addEventListener('change', (e) => saveCreq({ clipDuration: Number(e.target.value) }));
+$('#creq-fallback').addEventListener('change', (e) => saveCreq({ liveFallback: e.target.checked }));
 
 $('#creq-add').addEventListener('click', act(async () => {
   const r = await rpc({ type: 'clipRequest', params: { phrase: '', source: 'voice', force: true } });

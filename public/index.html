@@ -120,6 +120,7 @@
             <label><input type="checkbox" id="creq-replay">💾 Повтор OBS</label>
             <label><input type="checkbox" id="creq-clip">🎬 Клип Twitch</label>
             <label class="creq-len" id="creq-len-wrap" hidden title="Длину можно назвать в просьбе: «клип 15 секунд», «клип на минуту», «заклипай последние 45». Если не назвать — берётся это значение">последние <input type="number" id="creq-cliplen" min="5" max="60"> с, если не назвать во фразе</label>
+            <label class="creq-len" id="creq-fb-wrap" hidden title="Клип режется из записи эфира и заканчивается на вашей просьбе. Если запись недоступна (на канале выключено «Сохранять прошедшие трансляции», нет разрешения на клипы), можно снять обычный клип Twitch — но в него попадёт то, что было ПОСЛЕ просьбы"><input type="checkbox" id="creq-fallback">если из записи эфира не вышло — обычный клип (после просьбы)</label>
           </div>
           <div class="creq-timeline" id="creq-timeline" hidden></div>
           <div id="creq-list" class="moments"></div>
