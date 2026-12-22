@@ -83,3 +83,17 @@ test('запасной движок выключен — ошибка наруж
   Object.assign(state, { fails: 99, calls: 0 });
   await assert.rejects(tts.synthesize('Привет', voice, { detect: false }), /1006/);
 });
+
+test('Edge не ответил два раза подряд — 2 минуты сразу запасной движок, без ожидания', async (t) => {
+  t.after(() => { global.fetch = realFetch; state.fails = 0; Object.assign(tts._edgeHealth, { fails: 0, downUntil: 0 }); });
+  Object.assign(tts._edgeHealth, { fails: 0, downUntil: 0 });
+  global.fetch = async () => new Response(Buffer.alloc(800, 2));
+  Object.assign(state, { fails: 99, calls: 0 });
+  await tts.synthesize('раз', voice, { detect: false });
+  await tts.synthesize('два', voice, { detect: false });
+  assert.equal(state.calls, 6, 'два раза по три попытки');
+  const buf = await tts.synthesize('три', voice, { detect: false });
+  assert.equal(state.calls, 6, 'Edge не вызывался');
+  assert.equal(buf.fallback.engine, 'google');
+  assert.match(buf.fallback.reason, /недавно не отвечал/);
+});

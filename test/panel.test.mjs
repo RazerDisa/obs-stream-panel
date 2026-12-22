@@ -18,6 +18,8 @@ fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({
 }));
 // старая озвучка не должна подтянуться с этого компьютера
 process.env.APPDATA = path.join(dir, 'no-appdata');
+// без сети: синтез сразу «не удался», плеер читает голосом браузера (не ждём таймаутов Edge и Google)
+process.env.TTS_OFFLINE = '1';
 
 const panel = await startPanel({ dataDir: path.join(dir, 'data'), configPath: path.join(dir, 'config.json') });
 const base = `http://127.0.0.1:${port}`;

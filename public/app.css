@@ -658,3 +658,20 @@ a.btn { text-decoration: none; }
 .ss-list p { margin: 6px 0; }
 .ss-unf { margin-top: 10px; }
 .warn-text { color: var(--warn); }
+
+/* ---------- Авто-категория ---------- */
+#autocat-card .card-head .switch-label h2 { margin: 0; }
+.ac-now { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+.ac-now > div { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.ac-now b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-pending { display: grid; gap: 8px; padding: 10px; margin-bottom: 10px; border: 1px solid var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.ac-sugg { display: flex; flex-wrap: wrap; gap: 6px; }
+.ac-sugg .btn { display: inline-flex; align-items: center; gap: 6px; }
+.ac-sugg img { width: 18px; height: 24px; border-radius: 2px; object-fit: cover; }
+.ac-pick { margin: 0; flex: 1; min-width: 160px; }
+.ac-last { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 13px; }
+.ac-error { color: var(--live); font-size: 13px; margin: 0 0 8px; }
+.ac-more summary { cursor: pointer; color: var(--muted); margin: 4px 0 8px; }
+.ac-more h3 { margin: 12px 0 6px; }
+.ac-more .check { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; font-size: 13px; }
+.ac-add { display: grid; gap: 6px; }

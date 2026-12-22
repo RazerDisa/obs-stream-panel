@@ -146,12 +146,14 @@ function onMessage(m) {
       S.goals = m.goals || [];
       S.chatbot = m.chatbot || { commands: [], timers: [] };
       S.streamStats = m.streamStats || null;
+      S.autoCat = m.autoCategory || null;
       renderGoals();
       renderChatbot();
       renderStreamStats();
       renderMoments();
       setObsStatus(m.obs);
       setTwitch(m.twitch);
+      renderAutoCategory();
       renderDeck();
       renderTts();
       renderMod();
@@ -170,11 +172,17 @@ function onMessage(m) {
     case 'goals': S.goals = m.goals; renderGoals(); break;
     case 'chatbot': S.chatbot = m.chatbot; renderChatbot(); break;
     case 'streamStats': S.streamStats = m.stats; renderStreamStats(); break;
+    case 'autoCategory': S.autoCat = m.state; renderAutoCategory(); break;
     case 'timerDone': onTimerDone(m.timer); break;
     case 'obsStatus': setObsStatus(m); break;
     case 'obsEvent': onObsEvent(m.eventType, m.eventData); break;
     case 'meters': updateMeters(m.inputs); break;
-    case 'twitchState': setTwitch(m.state); break;
+    case 'twitchState': {
+      setTwitch(m.state);
+      const k = `${m.state.loggedIn}|${m.state.channel?.gameName}`;
+      if (k !== S.autoCatKey) { S.autoCatKey = k; renderAutoCategory(); }
+      break;
+    }
     case 'twitchHistory':
       $('#chat').replaceChildren(...m.chat.map(chatLine));
       $('#events').replaceChildren(...m.events.slice().reverse().map(eventLine));
@@ -2830,6 +2838,144 @@ function editGoal(g) {
 const CMD_ACCESS = { all: 'Все', sub: 'Сабы и выше', vip: 'VIP и выше', mod: 'Только модераторы' };
 const VARS_HINT = 'Переменные: {user} — кто написал, {touser} — ник после команды, {args} — всё после команды, {count} — сколько раз вызвали, {uptime} — сколько идёт стрим, {game}, {title}, {viewers}, {commands} — список команд, {random} — число 1–100, {goal:Название} — значение цели';
 const bot = (op, params) => rpc({ type: 'chatbot', op, params });
+
+// ---------- Авто-категория: игра на стриме → категория Twitch ----------
+
+const ac = (op, params) => rpc({ type: 'autoCategory', op, params });
+
+/** Поле поиска категории Twitch с подсказками; onPick({ id, name }) */
+function categoryPicker(onPick, placeholder = 'Найти категорию Twitch…') {
+  const input = h('input', { placeholder, autocomplete: 'off' });
+  const suggest = h('div', { class: 'suggest', hidden: true });
+  let t = null;
+  input.addEventListener('input', () => {
+    clearTimeout(t);
+    const q = input.value.trim();
+    if (!q) { suggest.hidden = true; return; }
+    t = setTimeout(async () => {
+      try {
+        const list = await tw('searchCategories', { query: q });
+        suggest.replaceChildren(...list.map((g) => h('button', {
+          type: 'button',
+          onclick: () => { input.value = g.name; suggest.hidden = true; onPick({ id: g.id, name: g.name }); },
+        }, h('img', { src: g.art.replace('52x72', '56x76'), alt: '', loading: 'lazy' }), g.name)));
+        suggest.hidden = !list.length;
+      } catch (e) { toastErr(e); }
+    }, 300);
+  });
+  input.addEventListener('blur', () => setTimeout(() => { suggest.hidden = true; }, 200));
+  return h('div', { class: 'field ac-pick' }, input, suggest);
+}
+
+const gameName = (g) => g.title || g.exe;
+
+function renderAutoCategory() {
+  const box = $('#autocat');
+  if (!box) return;
+  const st = S.autoCat;
+  if (!st) { box.replaceChildren(); return; }
+  const s = st.settings;
+  $('#autocat-on').checked = s.enabled;
+  $('#autocat-on').onchange = act(async (e) => {
+    await ac('settings', { settings: { enabled: e.target.checked } });
+    toast(e.target.checked ? 'Авто-категория включена' : 'Авто-категория выключена', 'ok');
+  });
+  $('#autocat-check').onclick = act(async () => {
+    const r = await ac('check');
+    toast(r.current ? `На стриме: ${gameName(r.current)}` : 'Игра не найдена в текущей сцене OBS', r.current ? 'ok' : undefined);
+  });
+  const nowCat = S.twitch?.channel?.gameName;
+  const parts = [];
+
+  if (!S.twitch?.loggedIn) parts.push(h('div', { class: 'empty' }, 'Войдите в Twitch, чтобы панель меняла категорию сама.'));
+  else if (!s.enabled) {
+    parts.push(h('p', { class: 'muted' }, 'Панель смотрит, какую игру захватывает OBS («Захват игры» или «Захват окна» в текущей сцене), и сама меняет категорию на Twitch. В первый раз спросит, какую категорию ставить для игры.'));
+  } else {
+    const cur = st.current;
+    const map = cur && st.mappings.find((m) => m.exe === cur.exe);
+    parts.push(h('div', { class: 'ac-now' },
+      h('div', null, h('small', { class: 'muted' }, 'На стриме'), h('b', null, cur ? gameName(cur) : '—'),
+        cur ? h('small', { class: 'muted' }, `${cur.exe} · ${cur.source}`) : h('small', { class: 'muted' }, 'игра не найдена в сцене OBS')),
+      h('div', null, h('small', { class: 'muted' }, 'Категория Twitch'), h('b', null, nowCat || '—'),
+        map ? h('small', { class: 'muted' }, map.category ? `для этой игры: ${map.category.name}` : 'для этой игры не меняется') : null)));
+  }
+
+  // Новая игра: какую категорию ставить
+  if (st.pending) {
+    const p = st.pending;
+    const choose = (category) => act(async () => {
+      await ac('confirm', { exe: p.exe, title: p.title, category });
+      toast(category ? `${gameName(p)} → ${category.name}` : `Для ${gameName(p)} категория меняться не будет`, 'ok');
+    });
+    parts.push(h('div', { class: 'ac-pending' },
+      h('b', null, `Обнаружена игра: ${gameName(p)}`),
+      h('small', { class: 'muted' }, `${p.exe}. Какую категорию Twitch ставить, когда она на стриме?`),
+      h('div', { class: 'ac-sugg' }, ...p.suggestions.map((g) => h('button', { class: 'btn small', type: 'button', onclick: choose({ id: g.id, name: g.name }) },
+        g.art ? h('img', { src: g.art.replace('52x72', '28x38'), alt: '', loading: 'lazy', onerror: (e) => e.target.remove() }) : null, g.name))),
+      categoryPicker((c) => choose(c)(), p.suggestions.length ? 'Другая категория…' : 'Найти категорию Twitch…'),
+      h('div', { class: 'tw-actions' },
+        h('button', { class: 'btn small', type: 'button', onclick: choose(null) }, 'Не менять для этой игры'),
+        h('button', { class: 'btn small', type: 'button', onclick: act(() => ac('dismiss')) }, 'Спросить позже'))));
+  }
+
+  if (st.last) {
+    parts.push(h('div', { class: 'ac-last' },
+      h('span', null, `Сменено: ${st.last.from ? `${st.last.from.name} → ` : ''}${st.last.to.name}`),
+      st.last.from ? h('button', { class: 'btn small', type: 'button', onclick: act(async () => { await ac('undo'); toast('Категория возвращена', 'ok'); }) }, '↩ Вернуть') : null));
+  }
+  if (st.error) parts.push(h('p', { class: 'ac-error' }, st.error));
+
+  // Настройки и список игр
+  const num = (key, min, max) => h('input', { type: 'number', min, max, value: s[key], onchange: act((e) => ac('settings', { settings: { [key]: Number(e.target.value) } })) });
+  const chk = (key, label) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s[key], onchange: act((e) => ac('settings', { settings: { [key]: e.target.checked } })) }), label);
+  const games = st.mappings.length ? st.mappings.map((m) => h('div', { class: 'bot-row' },
+    h('div', { class: 'bot-main' }, h('b', null, m.title || m.exe, h('small', null, ` ${m.exe}`)), h('span', null, m.category ? `→ ${m.category.name}` : 'не менять категорию')),
+    h('button', { class: 'btn small', type: 'button', title: 'Убрать игру из списка — панель спросит заново', onclick: act(() => ac('remove', { exe: m.exe })) }, '✕')))
+    : [h('div', { class: 'empty' }, 'Пока пусто: игры добавятся, когда панель их обнаружит.')];
+
+  // ручное добавление: из открытых окон (Windows) или по имени программы
+  const addExe = h('input', { placeholder: 'игра.exe', autocomplete: 'off', list: 'ac-windows' });
+  const winList = h('datalist', { id: 'ac-windows' });
+  let addCat = null;
+  const addBox = h('div', { class: 'ac-add' },
+    h('div', { class: 'inline' }, h('label', { class: 'field' }, h('span', null, 'Программа игры'), addExe),
+      st.platformProcesses ? h('button', { class: 'btn small', type: 'button', title: 'Показать программы с открытым окном', onclick: act(async () => {
+        const list = await ac('windows');
+        winList.replaceChildren(...list.map((w) => h('option', { value: w.exe }, w.title)));
+        toast(list.length ? `Найдено окон: ${list.length} — выберите в поле «Программа игры»` : 'Открытых окон игр не найдено');
+        addExe.focus();
+      }) }, 'Открытые окна') : null),
+    winList,
+    categoryPicker((c) => { addCat = c; }, 'Категория для этой игры…'),
+    h('button', { class: 'btn small primary', type: 'button', onclick: act(async () => {
+      const exe = addExe.value.trim();
+      if (!/\.exe$/i.test(exe)) throw new Error('Укажите программу игры, например game.exe');
+      if (!addCat) throw new Error('Выберите категорию из списка');
+      await ac('confirm', { exe, category: addCat });
+      toast(`${exe} → ${addCat.name}`, 'ok');
+    }) }, 'Добавить'));
+
+  const idlePick = categoryPicker((c) => ac('settings', { settings: { idle: c } }).catch(toastErr), s.idle ? s.idle.name : 'Не менять');
+  parts.push(h('details', { class: 'ac-more' }, h('summary', null, `Настройки и игры (${st.mappings.length})`),
+    h('div', { class: 'inline' },
+      h('label', { class: 'field' }, h('span', null, 'Менять, когда игра идёт дольше, с'), num('minSeconds', 15, 1800)),
+      h('label', { class: 'field' }, h('span', null, 'Игры нет дольше, мин'), num('idleMinutes', 1, 120))),
+    h('div', { class: 'field' }, h('span', null, 'Категория, когда игры нет'),
+      h('div', { class: 'inline' }, idlePick,
+        h('button', { class: 'btn small', type: 'button', title: 'Поставить «Общение» (Just Chatting)', onclick: act(() => ac('settings', { settings: { idle: { id: '509658', name: 'Just Chatting' } } })) }, 'Общение'),
+        s.idle ? h('button', { class: 'btn small', type: 'button', onclick: act(() => ac('settings', { settings: { idle: null } })) }, 'Не менять') : null)),
+    chk('onlyLive', 'Только во время эфира'),
+    st.platformProcesses ? chk('useProcesses', 'Если в сцене нет захвата игры — искать среди запущенных программ (только игры из списка)') : null,
+    chk('announce', 'Писать в чат о смене игры'),
+    s.announce ? h('label', { class: 'field' }, h('span', null, 'Сообщение ({game} — категория)'),
+      h('input', { value: s.announceText, maxlength: 200, onchange: act((e) => ac('settings', { settings: { announceText: e.target.value } })) })) : null,
+    h('h3', null, 'Игры и категории'), h('div', { class: 'bot-list' }, ...games),
+    h('h3', null, 'Добавить игру вручную'), addBox));
+
+  const wasOpen = box.querySelector('.ac-more')?.open;
+  box.replaceChildren(...parts);
+  if (wasOpen) box.querySelector('.ac-more').open = true;
+}
 
 function renderChatbot() {
   const cb = S.chatbot || { commands: [], timers: [] };
