@@ -147,6 +147,7 @@ function onMessage(m) {
       S.chatbot = m.chatbot || { commands: [], timers: [] };
       S.streamStats = m.streamStats || null;
       S.autoCat = m.autoCategory || null;
+      S.pollOverlay = m.pollOverlay || null;
       renderGoals();
       renderChatbot();
       renderStreamStats();
@@ -154,6 +155,7 @@ function onMessage(m) {
       setObsStatus(m.obs);
       setTwitch(m.twitch);
       renderAutoCategory();
+      renderOverlays();
       renderDeck();
       renderTts();
       renderMod();
@@ -168,8 +170,9 @@ function onMessage(m) {
     case 'clipRequestsSettings': setCreqSettings(m.settings); break;
     case 'clipDefault': setClipDuration(m.duration); break;
     case 'macroRun': onMacroRun(m); break;
-    case 'timers': setTimers(m.timers, m.now); break;
-    case 'goals': S.goals = m.goals; renderGoals(); break;
+    case 'timers': setTimers(m.timers, m.now); renderOverlays(); break;
+    case 'goals': S.goals = m.goals; renderGoals(); renderOverlays(); break;
+    case 'pollOverlay': S.pollOverlay = m.settings; renderOverlays(); break;
     case 'chatbot': S.chatbot = m.chatbot; renderChatbot(); break;
     case 'streamStats': S.streamStats = m.stats; renderStreamStats(); break;
     case 'autoCategory': S.autoCat = m.state; renderAutoCategory(); break;
@@ -2796,6 +2799,66 @@ function renderGoals() {
         h('button', { class: 'btn small', type: 'button', title: 'Сбросить в 0', onclick: act(async () => { if (confirm(`Сбросить «${g.name}» в 0?`)) await gl('reset', { goalId: g.id }); }) }, '↺'),
         h('button', { class: 'btn small', type: 'button', title: 'Адрес для источника «Браузер» в OBS', onclick: act(() => copyGoalUrl(g)) }, 'OBS')));
   }));
+}
+
+// ---------- Оверлеи для OBS: все адреса в одном месте ----------
+
+const overlayBase = () => `http://localhost:${S.settings?.port || location.port || 3000}`;
+async function copyOverlay(path, size, what) {
+  await copyText(overlayBase() + path);
+  toast(`Адрес ${what} скопирован. В OBS: Источники → + → Браузер → вставьте адрес${size ? `, размер ${size}` : ''}`, 'ok');
+}
+
+function renderOverlays() {
+  const box = $('#overlays');
+  if (!box) return;
+  const wasOpen = box.querySelector('.ov-poll-set')?.open;
+  const row = (icon, name, desc, path, size, extra) => h('div', { class: 'ov-row' },
+    h('div', { class: 'ov-main' }, h('b', null, `${icon} ${name}`), h('small', { class: 'muted' }, desc),
+      h('code', { class: 'ov-url' }, overlayBase() + path)),
+    h('button', { class: 'btn small primary', type: 'button', onclick: act(() => copyOverlay(path, size, `«${name}»`)) }, 'Копировать'),
+    extra || null);
+
+  const goals = S.goals || [];
+  const timers = typeof timersList !== 'undefined' ? timersList : [];
+  const sub = (list, icon, file, size, label) => (list.length ? h('details', { class: 'ov-sub' }, h('summary', null, `${label} по отдельности (${list.length})`),
+    ...list.map((x) => h('div', { class: 'ov-mini' }, h('span', null, `${icon} ${x.name}`),
+      h('button', { class: 'btn small', type: 'button', onclick: act(() => copyOverlay(`/${file}?name=${encodeURIComponent(x.name)}`, size, `«${x.name}»`)) }, 'Копировать')))) : null);
+
+  box.replaceChildren(...[
+    row('🔊', 'Озвучка и алерты', 'Сообщения чата голосом, алерты фолловов, подписок, рейдов. Включите «Управлять аудио через OBS».', '/player', '1920×1080'),
+    row('📊', 'Опросы и прогнозы', 'Появляется, когда опрос или прогноз начался, итоги с победителем.', '/poll.html', '600×500'),
+    pollOverlaySettings(wasOpen),
+    row('🎯', 'Цели и счётчики', goals.length ? 'Все цели и счётчики сразу.' : 'Цели и счётчики создаются на вкладке «Кнопки».', '/goal.html', '800×150'),
+    sub(goals, '🎯', 'goal.html', '800×150', 'Цели и счётчики'),
+    row('⏱', 'Таймеры', timers.length ? 'Все запущенные таймеры.' : 'Таймеры создаются на вкладке «Кнопки».', '/timer.html', '600×150'),
+    sub(timers, '⏱', 'timer.html', '600×150', 'Таймеры')].filter(Boolean));
+}
+
+/** Вид оверлея опросов и прогнозов — сохраняется в панели и сразу меняется в OBS */
+function pollOverlaySettings(open) {
+  const s = S.pollOverlay;
+  if (!s) return null;
+  const save = (patch) => rpc({ type: 'pollOverlay', settings: patch }).catch(toastErr);
+  const num = (key, label, min, max, step = 1) => h('label', { class: 'field' }, h('span', null, label),
+    h('input', { type: 'number', min, max, step, value: s[key], onchange: (e) => save({ [key]: Number(e.target.value) }) }));
+  const color = (key, label) => h('label', { class: 'field ov-color' }, h('span', null, label),
+    h('input', { type: 'color', value: `#${s[key]}`, onchange: (e) => save({ [key]: e.target.value }) }));
+  const select = (key, label, options) => h('label', { class: 'field' }, h('span', null, label),
+    h('select', { onchange: (e) => save({ [key]: e.target.value }) }, ...options.map(([v, t]) => h('option', { value: v, selected: s[key] === v }, t))));
+  return h('details', { class: 'ov-poll-set', open: !!open }, h('summary', null, '⚙ Вид опросов и прогнозов'),
+    h('div', { class: 'inline' },
+      select('show', 'Показывать', [['both', 'Опросы и прогнозы'], ['poll', 'Только опросы'], ['prediction', 'Только прогнозы']]),
+      num('hold', 'Итоги на экране, с (0 — не прятать)', 0, 600)),
+    h('div', { class: 'inline' }, num('size', 'Размер текста', 10, 120), num('width', 'Ширина', 200, 3000, 10)),
+    h('div', { class: 'inline' }, color('bar', 'Цвет полос'), color('color', 'Цвет текста'),
+      select('align', 'По горизонтали', [['left', 'Слева'], ['right', 'Справа']]),
+      select('valign', 'По вертикали', [['top', 'Сверху'], ['bottom', 'Снизу']])),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.bg, onchange: (e) => save({ bg: e.target.checked }) }), 'Тёмная подложка под карточкой'),
+    h('div', { class: 'tw-actions' },
+      h('button', { class: 'btn small', type: 'button', onclick: act(async () => { await rpc({ type: 'pollOverlay', op: 'test' }); toast('Пример опроса и прогноза на экране на 12 секунд — смотрите в OBS', 'ok'); }) }, '👁 Показать пример в OBS'),
+      h('button', { class: 'btn small', type: 'button', onclick: act(() => save({ show: 'both', size: 22, width: 520, hold: 15, bar: '9147ff', color: 'ffffff', bg: true, align: 'left', valign: 'top' })) }, 'Сбросить')),
+    h('small', { class: 'muted' }, 'Изменения сразу видны в OBS. Параметры в адресе источника (например, ?size=30) важнее этих настроек.'));
 }
 
 // Оверлей опросов и прогнозов для OBS

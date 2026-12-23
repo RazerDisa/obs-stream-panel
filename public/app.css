@@ -675,3 +675,16 @@ a.btn { text-decoration: none; }
 .ac-more h3 { margin: 12px 0 6px; }
 .ac-more .check { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; font-size: 13px; }
 .ac-add { display: grid; gap: 6px; }
+
+/* ---------- Оверлеи для OBS ---------- */
+.small-note { font-size: 13px; margin: 0 0 10px; }
+.ov-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.ov-row:first-child { border-top: 0; padding-top: 0; }
+.ov-main { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.ov-url { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-sub, .ov-poll-set { margin: -4px 0 8px; }
+.ov-sub summary, .ov-poll-set summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-bottom: 6px; }
+.ov-mini { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0 4px 12px; font-size: 14px; }
+.ov-poll-set { padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.ov-poll-set .check { display: flex; gap: 8px; align-items: center; margin: 6px 0; font-size: 13px; }
+.ov-color input[type=color] { width: 100%; height: 38px; padding: 2px; border-radius: 8px; border: 1px solid var(--line); background: none; }

@@ -271,3 +271,21 @@ test('оверлей опросов и прогнозов: страница от
   await overlay.next((m) => m.type === 'twitchPoll' && m.poll === null);
   overlay.close();
 });
+
+test('вид оверлея опросов настраивается в панели и сразу уходит в OBS; пример на экране', async () => {
+  const ws = await login();
+  const overlay = await connect('overlay');
+  const first = await overlay.next((m) => m.type === 'twitchPoll');
+  assert.equal(first.style.size, 22);
+  const saved = await ws.rpc({ type: 'pollOverlay', settings: { size: 30, bar: '#ff0000', show: 'poll', align: 'nope', hold: 9999 } });
+  assert.deepEqual({ size: saved.size, bar: saved.bar, show: saved.show, align: saved.align, hold: saved.hold }, { size: 30, bar: 'ff0000', show: 'poll', align: 'left', hold: 600 });
+  const st = await overlay.next((m) => m.type === 'pollOverlayStyle');
+  assert.equal(st.style.size, 30);
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')).pollOverlay.size, 30, 'сохранилось');
+  await ws.rpc({ type: 'pollOverlay', op: 'test' });
+  const demo = await overlay.next((m) => m.type === 'twitchPoll' && m.test);
+  assert.ok(demo.poll.title && demo.prediction.title);
+  await ws.rpc({ type: 'pollOverlay', settings: { size: 22, bar: '9147ff', show: 'both', hold: 15 } });
+  overlay.close(); ws.close();
+});

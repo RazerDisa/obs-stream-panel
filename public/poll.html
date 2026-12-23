@@ -7,7 +7,8 @@
 <!--
   Опрос и прогноз Twitch на экране стрима. В OBS: Источники → + → Браузер → адрес http://localhost:3000/poll.html
   (ширина 600, высота 500). Появляется, когда опрос или прогноз начался, и прячется после итогов.
-  Параметры адреса (необязательно):
+  Вид настраивается в панели: вкладка «Эфир» → «Оверлеи для OBS» → «Опросы и прогнозы».
+  Параметры адреса (необязательно, важнее настроек панели):
     ?show=poll — только опросы, ?show=prediction — только прогнозы (без show — оба);
     ?size=22 — размер текста в пикселях; ?width=520 — ширина карточки;
     ?hold=15 — сколько секунд показывать итоги (0 — не прятать, пока опрос не убран в панели);
@@ -62,19 +63,26 @@
 <body>
 <script>
   const params = new URLSearchParams(location.search);
-  const show = (params.get('show') || '').toLowerCase();
-  const wantPoll = !show || show.startsWith('poll') || show === 'both';
-  const wantPred = !show || show.startsWith('pred') || show === 'both';
-  const HOLD = params.has('hold') ? Math.max(0, Math.min(600, Number(params.get('hold')) || 0)) : 15;
-  const css = document.body.style;
-  if (params.get('size')) css.setProperty('--size', `${Math.max(10, Math.min(120, Number(params.get('size')) || 22))}px`);
-  if (params.get('width')) css.setProperty('--width', `${Math.max(200, Math.min(3000, Number(params.get('width')) || 520))}px`);
-  const hex = (k) => (/^[0-9a-f]{3,8}$/i.test(params.get(k) || '') ? `#${params.get(k)}` : null);
-  if (hex('color')) css.setProperty('--color', hex('color'));
-  if (hex('bar')) css.setProperty('--bar', hex('bar'));
-  if (params.get('bg') === '0') document.body.classList.add('nobg');
-  if (params.get('align') === 'right') document.body.classList.add('right');
-  if (params.get('valign') === 'bottom') document.body.classList.add('bottom');
+  // вид: настройки панели, поверх — параметры адреса источника
+  let wantPoll = true, wantPred = true, HOLD = 15;
+  function applyStyle(style = {}) {
+    const q = (k) => (params.has(k) ? params.get(k) : style[k] != null ? String(style[k]) : null);
+    const show = (q('show') || 'both').toLowerCase();
+    wantPoll = show === 'both' || show.startsWith('poll');
+    wantPred = show === 'both' || show.startsWith('pred');
+    HOLD = q('hold') != null ? Math.max(0, Math.min(600, Number(q('hold')) || 0)) : 15;
+    const css = document.body.style;
+    css.setProperty('--size', `${Math.max(10, Math.min(120, Number(q('size')) || 22))}px`);
+    css.setProperty('--width', `${Math.max(200, Math.min(3000, Number(q('width')) || 520))}px`);
+    const hex = (k) => (/^[0-9a-f]{3,8}$/i.test(q(k) || '') ? `#${q(k)}` : null);
+    css.setProperty('--color', hex('color') || '#fff');
+    css.setProperty('--bar', hex('bar') || '#9147ff');
+    const bg = q('bg');
+    document.body.classList.toggle('nobg', bg === '0' || bg === 'false');
+    document.body.classList.toggle('right', q('align') === 'right');
+    document.body.classList.toggle('bottom', q('valign') === 'bottom');
+  }
+  applyStyle();
 
   const fmt = (n) => Number(n || 0).toLocaleString('ru-RU');
   const pct = (a, total) => (total > 0 ? Math.round((a / total) * 100) : 0);
@@ -128,7 +136,7 @@
   }
 
   function renderPoll(p) {
-    if (!wantPoll) return;
+    if (!wantPoll) { hide('poll'); slots.poll.id = null; return; }
     if (!p) { hide('poll'); slots.poll.id = null; return; }
     const ended = p.status !== 'ACTIVE';
     const card = ensureCard('poll', p.id, 'poll');
@@ -156,7 +164,7 @@
   }
 
   function renderPrediction(p) {
-    if (!wantPred) return;
+    if (!wantPred) { hide('prediction'); slots.prediction.id = null; return; }
     if (!p) { hide('prediction'); slots.prediction.id = null; return; }
     const ended = p.status === 'RESOLVED' || p.status === 'CANCELED';
     const card = ensureCard('prediction', p.id, 'pred');
@@ -206,7 +214,9 @@
     const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?role=overlay`);
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
+      if (m.type === 'pollOverlayStyle') { applyStyle(m.style); render(); return; }
       if (m.type !== 'twitchPoll') return;
+      if (m.style) applyStyle(m.style);
       if (m.now) skew = m.now - Date.now();
       last = { poll: m.poll, prediction: m.prediction };
       render();
