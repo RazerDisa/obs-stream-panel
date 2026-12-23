@@ -28,6 +28,7 @@
     align-items: flex-start; min-height: calc(100vh - 32px);
   }
   body.right { align-items: flex-end; }
+  .card.poll { order: 1; } .card.pred { order: 2; } /* опрос всегда выше прогноза */
   body.bottom { justify-content: flex-end; }
   .card {
     width: var(--width); max-width: calc(100vw - 32px); box-sizing: border-box;
@@ -112,14 +113,15 @@
     return s.card;
   }
 
-  function scheduleHide(slot, ended) {
+  // итоги видны HOLD секунд с момента окончания (время окончания — с сервера, переживает перезагрузку источника)
+  function scheduleHide(slot, ended, endedAt) {
     const s = slots[slot];
-    if (!ended) { s.endedAt = 0; clearTimeout(s.hideTimer); return; }
-    if (s.endedAt) return;
-    s.endedAt = now();
-    if (!HOLD) return;
-    s.hideTimer = setTimeout(() => { hide(slot); s.hidden = true; }, HOLD * 1000);
+    clearTimeout(s.hideTimer);
+    if (!ended || !HOLD) return;
+    const left = (endedAt || now()) + HOLD * 1000 - now();
+    s.hideTimer = setTimeout(() => { hide(slot); s.hidden = true; }, Math.max(0, left));
   }
+  const expired = (p, ended) => ended && HOLD > 0 && p.endedAt && now() - p.endedAt >= HOLD * 1000;
 
   function timeLeft(at) {
     if (!at) return '';
@@ -139,6 +141,7 @@
     if (!wantPoll) { hide('poll'); slots.poll.id = null; return; }
     if (!p) { hide('poll'); slots.poll.id = null; return; }
     const ended = p.status !== 'ACTIVE';
+    if (expired(p, ended)) { hide('poll'); slots.poll.id = null; return; }
     const card = ensureCard('poll', p.id, 'poll');
     if (!card) return;
     const total = p.choices.reduce((a, c) => a + c.votes, 0);
@@ -160,13 +163,14 @@
     if (!ended) timerBar(card, p.startedAt, p.endsAt);
     rows.forEach(([r, fill, w], i) => { card.append(r); fill.style.width = prevWidths[i] || '0%'; requestAnimationFrame(() => { fill.style.width = `${w}%`; }); });
     card.append(el('div', 'meta', `Голосов: ${fmt(total)}${p.pointsPerVote ? ` · можно добавить голоса за баллы (${fmt(p.pointsPerVote)} за голос)` : ''}`));
-    scheduleHide('poll', ended);
+    scheduleHide('poll', ended, p.endedAt);
   }
 
   function renderPrediction(p) {
     if (!wantPred) { hide('prediction'); slots.prediction.id = null; return; }
     if (!p) { hide('prediction'); slots.prediction.id = null; return; }
     const ended = p.status === 'RESOLVED' || p.status === 'CANCELED';
+    if (expired(p, ended)) { hide('prediction'); slots.prediction.id = null; return; }
     const card = ensureCard('prediction', p.id, 'pred');
     if (!card) return;
     const total = p.outcomes.reduce((a, o) => a + o.points, 0);
@@ -193,7 +197,7 @@
     });
     if (p.status === 'CANCELED') card.append(el('div', 'note', 'Баллы вернулись зрителям'));
     else card.append(el('div', 'meta', `Поставлено: ${fmt(total)} баллов`));
-    scheduleHide('prediction', ended);
+    scheduleHide('prediction', ended, p.endedAt);
   }
 
   let last = { poll: null, prediction: null };

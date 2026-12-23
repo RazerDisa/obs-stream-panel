@@ -289,3 +289,32 @@ test('вид оверлея опросов настраивается в пан�
   await ws.rpc({ type: 'pollOverlay', settings: { size: 22, bar: '9147ff', show: 'both', hold: 15 } });
   overlay.close(); ws.close();
 });
+
+test('оверлей: опрос и прогноз независимы, закончившиеся итоги не всплывают после перезагрузки', async () => {
+  const t = Date.now();
+  const poll = { id: 'ip1', title: 'Опрос', status: 'ACTIVE', choices: [{ id: 'a', title: 'A', votes: 1, pointsVotes: 0 }], startedAt: t, endsAt: t + 60_000, pointsPerVote: 0 };
+  const pred = { id: 'ir1', title: 'Прогноз', status: 'ACTIVE', outcomes: [{ id: 'y', title: 'Да', color: 'BLUE', users: 1, points: 10 }], startedAt: t, locksAt: t + 60_000, winningOutcomeId: null };
+  const look = async () => { const o = await connect('overlay'); const m = await o.next((x) => x.type === 'twitchPoll'); o.close(); return [!!m.poll, !!m.prediction, m]; };
+  panel.twitch.poll = null; panel.twitch.prediction = null;
+  assert.deepEqual((await look()).slice(0, 2), [false, false], 'ничего не идёт');
+  panel.twitch.poll = poll;
+  assert.deepEqual((await look()).slice(0, 2), [true, false], 'только опрос');
+  panel.twitch.poll = null; panel.twitch.prediction = pred;
+  assert.deepEqual((await look()).slice(0, 2), [false, true], 'только прогноз');
+  panel.twitch.poll = poll;
+  assert.deepEqual((await look()).slice(0, 2), [true, true], 'оба');
+  // прогноз закрыт для ставок — всё ещё идёт; опрос закончился — итоги с отметкой времени
+  panel.twitch.prediction = { ...pred, status: 'LOCKED' };
+  panel.twitch.poll = { ...poll, status: 'COMPLETED' };
+  const [, , m] = await look();
+  assert.equal(m.prediction.endedAt, null);
+  assert.ok(m.poll.endedAt > 0);
+  // итоги показали hold секунд — после перезагрузки источника опроса уже нет, прогноз остаётся
+  const ws = await login();
+  await ws.rpc({ type: 'pollOverlay', settings: { hold: 1 } });
+  await new Promise((r) => setTimeout(r, 1100));
+  assert.deepEqual((await look()).slice(0, 2), [false, true]);
+  await ws.rpc({ type: 'pollOverlay', settings: { hold: 15 } });
+  ws.close();
+  panel.twitch.poll = null; panel.twitch.prediction = null;
+});

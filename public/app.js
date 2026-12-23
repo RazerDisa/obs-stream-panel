@@ -2856,9 +2856,10 @@ function pollOverlaySettings(open) {
       select('valign', 'По вертикали', [['top', 'Сверху'], ['bottom', 'Снизу']])),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.bg, onchange: (e) => save({ bg: e.target.checked }) }), 'Тёмная подложка под карточкой'),
     h('div', { class: 'tw-actions' },
-      h('button', { class: 'btn small', type: 'button', onclick: act(async () => { await rpc({ type: 'pollOverlay', op: 'test' }); toast('Пример опроса и прогноза на экране на 12 секунд — смотрите в OBS', 'ok'); }) }, '👁 Показать пример в OBS'),
+      ...[['poll', '👁 Пример опроса', 'опроса'], ['prediction', '👁 Пример прогноза', 'прогноза'], ['both', '👁 Оба', 'опроса и прогноза']].map(([kind, label, what]) =>
+        h('button', { class: 'btn small', type: 'button', onclick: act(async () => { await rpc({ type: 'pollOverlay', op: 'test', kind }); toast(`Пример ${what} на экране на 12 секунд — смотрите в OBS`, 'ok'); }) }, label)),
       h('button', { class: 'btn small', type: 'button', onclick: act(() => save({ show: 'both', size: 22, width: 520, hold: 15, bar: '9147ff', color: 'ffffff', bg: true, align: 'left', valign: 'top' })) }, 'Сбросить')),
-    h('small', { class: 'muted' }, 'Изменения сразу видны в OBS. Параметры в адресе источника (например, ?size=30) важнее этих настроек.'));
+    h('small', { class: 'muted' }, 'Опрос и прогноз показываются независимо: только то, что сейчас идёт на Twitch. Ничего не идёт — оверлей пустой. Изменения сразу видны в OBS; параметры в адресе источника (например, ?size=30) важнее этих настроек.'));
 }
 
 // Оверлей опросов и прогнозов для OBS
