@@ -363,3 +363,20 @@ test('игру заметили до эфира — категория меня�
   assert.equal(tw.channel.gameName, 'Minecraft');
   assert.equal(a.public().waiting, null);
 });
+
+test('Strinova: хвост Unreal Engine в заголовке и старое имя программы CalabiYau', async () => {
+  assert.equal(searchQuery({ exe: 'strinova-win64-shipping.exe', title: 'Strinova (64-bit, PCD3D_SM5)' }), 'Strinova');
+  assert.equal(searchQuery({ exe: 'calabiyau-win64-shipping.exe', title: '' }), 'Strinova');
+  assert.equal(searchQuery({ exe: 'strinova.exe', title: 'Strinova Launcher' }), 'Strinova');
+  assert.equal(searchQuery({ exe: 'x.exe', title: 'Hogwarts Legacy (DX12)' }), 'Hogwarts Legacy');
+  for (const window of ['Strinova (64-bit, PCD3D_SM5):UnrealWindow:CalabiYau-Win64-Shipping.exe', ':UnrealWindow:CalabiYau-Win64-Shipping.exe']) {
+    const scenes = { 'Игра': { items: [{ sourceName: 'Игра', inputKind: 'game_capture', sceneItemEnabled: true }] }, inputs: { 'Игра': { capture_mode: 'window', window } } };
+    const { a, tw } = make({ scenes, gameSeconds: 0 });
+    tw.search = (q) => (q === 'Strinova' ? [{ id: '1311979087', name: 'Strinova', art: '' }] : []);
+    const orig = tw.action.bind(tw);
+    tw.action = async (n, p) => { const r = await orig(n, p); if (n === 'updateChannel' && p.gameId === '1311979087') tw.channel.gameName = 'Strinova'; return r; };
+    await a.tick();
+    assert.equal(a.pending, null, window);
+    assert.equal(tw.channel.gameName, 'Strinova', window);
+  }
+});
