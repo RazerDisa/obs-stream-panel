@@ -2798,6 +2798,12 @@ function renderGoals() {
   }));
 }
 
+// Оверлей опросов и прогнозов для OBS
+$('#poll-overlay')?.addEventListener('click', act(async () => {
+  await copyText(`http://localhost:${S.settings.port || location.port || 3000}/poll.html`);
+  toast('Адрес скопирован. В OBS: Источники → + → Браузер → вставьте адрес (ширина 600, высота 500). Опрос и прогноз появятся на экране, когда начнутся, и спрячутся через 15 с после итогов', 'ok');
+}));
+
 async function copyGoalUrl(g) {
   const url = `http://localhost:${S.settings.port || location.port || 3000}/goal.html?name=${encodeURIComponent(g.name)}`;
   await copyText(url);

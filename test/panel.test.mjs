@@ -251,3 +251,23 @@ test('клипы на потом: свои переключатели повто
   await ws.rpc({ type: 'clipRequestsSettings', settings: { clip: false } });
   ws.close();
 });
+
+test('оверлей опросов и прогнозов: страница открывается, опрос приходит сразу и по ходу', async () => {
+  const r = await fetch(`${base}/poll.html`);
+  assert.equal(r.status, 200);
+  assert.match(await r.text(), /twitchPoll/);
+  panel.twitch.poll = { id: 'p1', title: 'Во что играем?', status: 'ACTIVE', choices: [{ id: 'a', title: 'Minecraft', votes: 3, pointsVotes: 0 }], endsAt: Date.now() + 60_000, startedAt: Date.now(), pointsPerVote: 0 };
+  const overlay = await connect('overlay');
+  const first = await overlay.next((m) => m.type === 'twitchPoll');
+  assert.equal(first.poll.title, 'Во что играем?');
+  assert.equal(first.prediction, null);
+  assert.ok(Math.abs(first.now - Date.now()) < 5000);
+  panel.twitch.poll = { ...panel.twitch.poll, choices: [{ id: 'a', title: 'Minecraft', votes: 7, pointsVotes: 0 }] };
+  panel.twitch.emit('state');
+  const upd = await overlay.next((m) => m.type === 'twitchPoll' && m.poll?.choices[0].votes === 7);
+  assert.ok(upd);
+  panel.twitch.poll = null;
+  panel.twitch.emit('state');
+  await overlay.next((m) => m.type === 'twitchPoll' && m.poll === null);
+  overlay.close();
+});

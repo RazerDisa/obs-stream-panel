@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Опросы и прогнозы — Stream Panel</title>
+<!--
+  Опрос и прогноз Twitch на экране стрима. В OBS: Источники → + → Браузер → адрес http://localhost:3000/poll.html
+  (ширина 600, высота 500). Появляется, когда опрос или прогноз начался, и прячется после итогов.
+  Параметры адреса (необязательно):
+    ?show=poll — только опросы, ?show=prediction — только прогнозы (без show — оба);
+    ?size=22 — размер текста в пикселях; ?width=520 — ширина карточки;
+    ?hold=15 — сколько секунд показывать итоги (0 — не прятать, пока опрос не убран в панели);
+    ?color=ffffff — цвет текста; ?bar=9147ff — цвет полос опроса; ?bg=0 — без фона карточки;
+    ?align=right — прижать к правому краю, ?valign=bottom — к низу.
+-->
+<style>
+  html, body { margin: 0; background: transparent; overflow: hidden; }
+  body {
+    --size: 22px; --width: 520px; --bar: #9147ff; --blue: #387aff; --pink: #f5009b;
+    --card: rgba(14, 14, 20, .82);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    font-size: var(--size);
+    color: var(--color, #fff);
+    padding: 16px;
+    display: flex; flex-direction: column; gap: calc(var(--size) * .8);
+    align-items: flex-start; min-height: calc(100vh - 32px);
+  }
+  body.right { align-items: flex-end; }
+  body.bottom { justify-content: flex-end; }
+  .card {
+    width: var(--width); max-width: calc(100vw - 32px); box-sizing: border-box;
+    padding: calc(var(--size) * .75) calc(var(--size) * .85);
+    background: var(--card); border-radius: calc(var(--size) * .6);
+    border: 1px solid rgba(255, 255, 255, .12); box-shadow: 0 8px 28px rgba(0, 0, 0, .45);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .6);
+    animation: inn .45s cubic-bezier(.2, .8, .2, 1);
+    transition: opacity .5s, transform .5s;
+  }
+  body.nobg .card { background: none; border: 0; box-shadow: none; text-shadow: 0 2px 6px rgba(0, 0, 0, .85), 0 0 2px rgba(0, 0, 0, .9); }
+  .card.out { opacity: 0; transform: translateY(12px) scale(.98); }
+  @keyframes inn { from { opacity: 0; transform: translateY(16px) scale(.97); } }
+  .kind { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: .62em; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; opacity: .8; }
+  .kind .time { font-variant-numeric: tabular-nums; letter-spacing: 0; text-transform: none; }
+  .title { font-size: 1em; font-weight: 800; line-height: 1.25; margin: .3em 0 .6em; overflow-wrap: anywhere; }
+  .timer { height: 4px; border-radius: 4px; background: rgba(255, 255, 255, .15); overflow: hidden; margin: -.2em 0 .7em; }
+  .timer i { display: block; height: 100%; background: rgba(255, 255, 255, .8); transition: width 1s linear; }
+  .row { position: relative; margin: .32em 0; border-radius: .35em; overflow: hidden; background: rgba(255, 255, 255, .08); }
+  .row .fill { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--bar); opacity: .85; transition: width .8s cubic-bezier(.2, .8, .2, 1); }
+  .row .txt { position: relative; display: flex; justify-content: space-between; gap: 12px; padding: .32em .55em; font-size: .78em; font-weight: 650; }
+  .row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .val { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .row .val small { opacity: .75; font-weight: 500; margin-left: .4em; }
+  .row.win { outline: 2px solid #ffd23f; }
+  .row.win .name::before { content: '🏆 '; }
+  .row.lose { opacity: .45; }
+  .card.pred .row .fill { background: var(--c); }
+  .meta { font-size: .6em; opacity: .75; margin-top: .55em; }
+  .note { font-size: .72em; font-weight: 700; margin-top: .55em; }
+</style>
+</head>
+<body>
+<script>
+  const params = new URLSearchParams(location.search);
+  const show = (params.get('show') || '').toLowerCase();
+  const wantPoll = !show || show.startsWith('poll') || show === 'both';
+  const wantPred = !show || show.startsWith('pred') || show === 'both';
+  const HOLD = params.has('hold') ? Math.max(0, Math.min(600, Number(params.get('hold')) || 0)) : 15;
+  const css = document.body.style;
+  if (params.get('size')) css.setProperty('--size', `${Math.max(10, Math.min(120, Number(params.get('size')) || 22))}px`);
+  if (params.get('width')) css.setProperty('--width', `${Math.max(200, Math.min(3000, Number(params.get('width')) || 520))}px`);
+  const hex = (k) => (/^[0-9a-f]{3,8}$/i.test(params.get(k) || '') ? `#${params.get(k)}` : null);
+  if (hex('color')) css.setProperty('--color', hex('color'));
+  if (hex('bar')) css.setProperty('--bar', hex('bar'));
+  if (params.get('bg') === '0') document.body.classList.add('nobg');
+  if (params.get('align') === 'right') document.body.classList.add('right');
+  if (params.get('valign') === 'bottom') document.body.classList.add('bottom');
+
+  const fmt = (n) => Number(n || 0).toLocaleString('ru-RU');
+  const pct = (a, total) => (total > 0 ? Math.round((a / total) * 100) : 0);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  let skew = 0; // разница часов компьютера и сервера
+  const now = () => Date.now() + skew;
+
+  // Одна карточка на опрос и одна на прогноз; итоги показываются HOLD секунд и прячутся
+  const slots = { poll: { id: null, card: null, endedAt: 0, hideTimer: null }, prediction: { id: null, card: null, endedAt: 0, hideTimer: null } };
+
+  function hide(slot, remove = true) {
+    const s = slots[slot];
+    clearTimeout(s.hideTimer);
+    if (!s.card) return;
+    const card = s.card;
+    s.card = null;
+    if (!remove) return;
+    card.classList.add('out');
+    setTimeout(() => card.remove(), 500);
+  }
+
+  function ensureCard(slot, id, cls) {
+    const s = slots[slot];
+    if (s.id !== id) { hide(slot); s.id = id; s.endedAt = 0; s.hidden = false; }
+    if (s.hidden) return null; // итоги уже показали и спрятали
+    if (!s.card) { s.card = el('div', `card ${cls}`); document.body.append(s.card); }
+    return s.card;
+  }
+
+  function scheduleHide(slot, ended) {
+    const s = slots[slot];
+    if (!ended) { s.endedAt = 0; clearTimeout(s.hideTimer); return; }
+    if (s.endedAt) return;
+    s.endedAt = now();
+    if (!HOLD) return;
+    s.hideTimer = setTimeout(() => { hide(slot); s.hidden = true; }, HOLD * 1000);
+  }
+
+  function timeLeft(at) {
+    if (!at) return '';
+    const sec = Math.max(0, Math.round((at - now()) / 1000));
+    return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  }
+
+  const left = (from, to) => Math.max(0, Math.min(100, ((to - now()) / Math.max(1, to - (from || to - 60_000))) * 100));
+  function timerBar(card, from, to) {
+    if (!to) return;
+    const bar = el('div', 'timer'); const i = el('i'); bar.append(i);
+    i.style.width = `${left(from, to)}%`;
+    card.append(bar);
+  }
+
+  function renderPoll(p) {
+    if (!wantPoll) return;
+    if (!p) { hide('poll'); slots.poll.id = null; return; }
+    const ended = p.status !== 'ACTIVE';
+    const card = ensureCard('poll', p.id, 'poll');
+    if (!card) return;
+    const total = p.choices.reduce((a, c) => a + c.votes, 0);
+    const max = Math.max(0, ...p.choices.map((c) => c.votes));
+    const head = el('div', 'kind');
+    head.append(el('span', null, ended ? 'Итоги опроса' : '📊 Опрос'), el('span', 'time', ended ? '' : timeLeft(p.endsAt)));
+    const rows = p.choices.map((c) => {
+      const r = el('div', `row${ended && total && c.votes === max ? ' win' : ended && total ? ' lose' : ''}`);
+      const fill = el('div', 'fill');
+      const txt = el('div', 'txt');
+      const val = el('span', 'val', `${pct(c.votes, total)}%`);
+      val.append(el('small', null, fmt(c.votes)));
+      txt.append(el('span', 'name', c.title), val);
+      r.append(fill, txt);
+      return [r, fill, pct(c.votes, total)];
+    });
+    const prevWidths = [...card.querySelectorAll('.row .fill')].map((f) => f.style.width);
+    card.replaceChildren(head, el('div', 'title', p.title));
+    if (!ended) timerBar(card, p.startedAt, p.endsAt);
+    rows.forEach(([r, fill, w], i) => { card.append(r); fill.style.width = prevWidths[i] || '0%'; requestAnimationFrame(() => { fill.style.width = `${w}%`; }); });
+    card.append(el('div', 'meta', `Голосов: ${fmt(total)}${p.pointsPerVote ? ` · можно добавить голоса за баллы (${fmt(p.pointsPerVote)} за голос)` : ''}`));
+    scheduleHide('poll', ended);
+  }
+
+  function renderPrediction(p) {
+    if (!wantPred) return;
+    if (!p) { hide('prediction'); slots.prediction.id = null; return; }
+    const ended = p.status === 'RESOLVED' || p.status === 'CANCELED';
+    const card = ensureCard('prediction', p.id, 'pred');
+    if (!card) return;
+    const total = p.outcomes.reduce((a, o) => a + o.points, 0);
+    const head = el('div', 'kind');
+    const label = p.status === 'LOCKED' ? '🔒 Ставки закрыты' : p.status === 'RESOLVED' ? 'Итоги прогноза' : p.status === 'CANCELED' ? 'Прогноз отменён' : '🔮 Прогноз';
+    head.append(el('span', null, label), el('span', 'time', p.status === 'ACTIVE' ? timeLeft(p.locksAt) : ''));
+    const prevWidths = [...card.querySelectorAll('.row .fill')].map((f) => f.style.width);
+    card.replaceChildren(head, el('div', 'title', p.title));
+    if (p.status === 'ACTIVE') timerBar(card, p.startedAt, p.locksAt);
+    p.outcomes.forEach((o, i) => {
+      const win = p.status === 'RESOLVED' && o.id === p.winningOutcomeId;
+      const r = el('div', `row${win ? ' win' : p.status === 'RESOLVED' ? ' lose' : ''}`);
+      r.style.setProperty('--c', o.color === 'PINK' ? 'var(--pink)' : o.color === 'BLUE' ? 'var(--blue)' : i === 0 ? 'var(--blue)' : 'var(--pink)');
+      const fill = el('div', 'fill');
+      const ratio = o.points > 0 ? (total / o.points) : 0;
+      const val = el('span', 'val', `${pct(o.points, total)}%`);
+      val.append(el('small', null, `${fmt(o.points)} баллов · ${fmt(o.users)} чел.${ratio ? ` · 1:${ratio.toFixed(2).replace(/\.?0+$/, '')}` : ''}`));
+      const txt = el('div', 'txt');
+      txt.append(el('span', 'name', o.title), val);
+      r.append(fill, txt);
+      card.append(r);
+      fill.style.width = prevWidths[i] || '0%';
+      requestAnimationFrame(() => { fill.style.width = `${pct(o.points, total)}%`; });
+    });
+    if (p.status === 'CANCELED') card.append(el('div', 'note', 'Баллы вернулись зрителям'));
+    else card.append(el('div', 'meta', `Поставлено: ${fmt(total)} баллов`));
+    scheduleHide('prediction', ended);
+  }
+
+  let last = { poll: null, prediction: null };
+  function render() { renderPoll(last.poll); renderPrediction(last.prediction); }
+  // отсчёт времени и полоса таймера обновляются каждую секунду
+  setInterval(() => {
+    for (const [slot, p, at] of [['poll', last.poll, last.poll?.endsAt], ['prediction', last.prediction, last.prediction?.locksAt]]) {
+      const card = slots[slot].card;
+      if (!card || !p || !at) continue;
+      const t = card.querySelector('.kind .time');
+      if (t && t.textContent) t.textContent = timeLeft(at);
+      const i = card.querySelector('.timer i');
+      if (i) i.style.width = `${left(p.startedAt, at)}%`;
+    }
+  }, 1000);
+
+  function connect() {
+    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?role=overlay`);
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      if (m.type !== 'twitchPoll') return;
+      if (m.now) skew = m.now - Date.now();
+      last = { poll: m.poll, prediction: m.prediction };
+      render();
+    };
+    ws.onclose = () => setTimeout(connect, 2000);
+  }
+  connect();
+  window.__render = (m) => { last = m; render(); }; // для проверки без Twitch
+</script>
+</body>
+</html>
