@@ -13,7 +13,8 @@
     ?size=22 — размер текста в пикселях; ?width=520 — ширина карточки;
     ?hold=15 — сколько секунд показывать итоги (0 — не прятать, пока опрос не убран в панели);
     ?color=ffffff — цвет текста; ?bar=9147ff — цвет полос опроса; ?bg=0 — без фона карточки;
-    ?align=right — прижать к правому краю, ?valign=bottom — к низу.
+    ?align=right — прижать к правому краю, ?valign=bottom — к низу;
+    ?layout=row — опрос и прогноз рядом (слева направо), без layout — один под другим.
 -->
 <style>
   html, body { margin: 0; background: transparent; overflow: hidden; }
@@ -30,6 +31,11 @@
   body.right { align-items: flex-end; }
   .card.poll { order: 1; } .card.pred { order: 2; } /* опрос всегда выше прогноза */
   body.bottom { justify-content: flex-end; }
+  /* рядом: опрос слева, прогноз справа; align — по горизонтали, valign — по вертикали */
+  body.side { flex-direction: row; align-items: flex-start; justify-content: flex-start; }
+  body.side.right { justify-content: flex-end; }
+  body.side.bottom { align-items: flex-end; }
+  body.side .card { max-width: calc((100vw - 32px - var(--size) * .8) / 2); }
   .card {
     width: var(--width); max-width: calc(100vw - 32px); box-sizing: border-box;
     padding: calc(var(--size) * .75) calc(var(--size) * .85);
@@ -82,6 +88,7 @@
     document.body.classList.toggle('nobg', bg === '0' || bg === 'false');
     document.body.classList.toggle('right', q('align') === 'right');
     document.body.classList.toggle('bottom', q('valign') === 'bottom');
+    document.body.classList.toggle('side', q('layout') === 'row');
   }
   applyStyle();
 

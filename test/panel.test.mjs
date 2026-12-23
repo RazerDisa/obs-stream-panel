@@ -281,12 +281,16 @@ test('вид оверлея опросов настраивается в пан�
   assert.deepEqual({ size: saved.size, bar: saved.bar, show: saved.show, align: saved.align, hold: saved.hold }, { size: 30, bar: 'ff0000', show: 'poll', align: 'left', hold: 600 });
   const st = await overlay.next((m) => m.type === 'pollOverlayStyle');
   assert.equal(st.style.size, 30);
+  assert.equal(st.style.layout, 'column', 'по умолчанию один под другим');
+  assert.equal((await ws.rpc({ type: 'pollOverlay', settings: { layout: 'row' } })).layout, 'row');
+  assert.equal((await overlay.next((m) => m.type === 'pollOverlayStyle' && m.style.layout === 'row')).style.layout, 'row');
+  assert.equal((await ws.rpc({ type: 'pollOverlay', settings: { layout: 'diagonal' } })).layout, 'row', 'мусор не принимается');
   await new Promise((r) => setTimeout(r, 400));
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')).pollOverlay.size, 30, 'сохранилось');
   await ws.rpc({ type: 'pollOverlay', op: 'test' });
   const demo = await overlay.next((m) => m.type === 'twitchPoll' && m.test);
   assert.ok(demo.poll.title && demo.prediction.title);
-  await ws.rpc({ type: 'pollOverlay', settings: { size: 22, bar: '9147ff', show: 'both', hold: 15 } });
+  await ws.rpc({ type: 'pollOverlay', settings: { size: 22, bar: '9147ff', show: 'both', hold: 15, layout: 'column' } });
   overlay.close(); ws.close();
 });
 

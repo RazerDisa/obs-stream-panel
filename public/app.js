@@ -2827,7 +2827,7 @@ function renderOverlays() {
 
   box.replaceChildren(...[
     row('🔊', 'Озвучка и алерты', 'Сообщения чата голосом, алерты фолловов, подписок, рейдов. Включите «Управлять аудио через OBS».', '/player', '1920×1080'),
-    row('📊', 'Опросы и прогнозы', 'Появляется, когда опрос или прогноз начался, итоги с победителем.', '/poll.html', '600×500'),
+    row('📊', 'Опросы и прогнозы', 'Появляется, когда опрос или прогноз начался, итоги с победителем.', '/poll.html', S.pollOverlay?.layout === 'row' ? '1150×320' : '600×500'),
     pollOverlaySettings(wasOpen),
     row('🎯', 'Цели и счётчики', goals.length ? 'Все цели и счётчики сразу.' : 'Цели и счётчики создаются на вкладке «Кнопки».', '/goal.html', '800×150'),
     sub(goals, '🎯', 'goal.html', '800×150', 'Цели и счётчики'),
@@ -2849,6 +2849,8 @@ function pollOverlaySettings(open) {
   return h('details', { class: 'ov-poll-set', open: !!open }, h('summary', null, '⚙ Вид опросов и прогнозов'),
     h('div', { class: 'inline' },
       select('show', 'Показывать', [['both', 'Опросы и прогнозы'], ['poll', 'Только опросы'], ['prediction', 'Только прогнозы']]),
+      select('layout', 'Когда идут оба', [['column', '⬇ Один под другим'], ['row', '➡ Рядом друг с другом']])),
+    h('div', { class: 'inline' },
       num('hold', 'Итоги на экране, с (0 — не прятать)', 0, 600)),
     h('div', { class: 'inline' }, num('size', 'Размер текста', 10, 120), num('width', 'Ширина', 200, 3000, 10)),
     h('div', { class: 'inline' }, color('bar', 'Цвет полос'), color('color', 'Цвет текста'),
@@ -2858,7 +2860,7 @@ function pollOverlaySettings(open) {
     h('div', { class: 'tw-actions' },
       ...[['poll', '👁 Пример опроса', 'опроса'], ['prediction', '👁 Пример прогноза', 'прогноза'], ['both', '👁 Оба', 'опроса и прогноза']].map(([kind, label, what]) =>
         h('button', { class: 'btn small', type: 'button', onclick: act(async () => { await rpc({ type: 'pollOverlay', op: 'test', kind }); toast(`Пример ${what} на экране на 12 секунд — смотрите в OBS`, 'ok'); }) }, label)),
-      h('button', { class: 'btn small', type: 'button', onclick: act(() => save({ show: 'both', size: 22, width: 520, hold: 15, bar: '9147ff', color: 'ffffff', bg: true, align: 'left', valign: 'top' })) }, 'Сбросить')),
+      h('button', { class: 'btn small', type: 'button', onclick: act(() => save({ show: 'both', size: 22, width: 520, hold: 15, bar: '9147ff', color: 'ffffff', bg: true, align: 'left', valign: 'top', layout: 'column' })) }, 'Сбросить')),
     h('small', { class: 'muted' }, 'Опрос и прогноз показываются независимо: только то, что сейчас идёт на Twitch. Ничего не идёт — оверлей пустой. Изменения сразу видны в OBS; параметры в адресе источника (например, ?size=30) важнее этих настроек.'));
 }
 
