@@ -55,7 +55,7 @@ const minecraftScene = () => ({
   },
 });
 
-function make({ scenes = minecraftScene(), procs = async () => [], ...rest } = {}) {
+function make({ scenes = minecraftScene(), procs = async () => null, ...rest } = {}) {
   let t = 1_000_000;
   const notices = [];
   const tw = fakeTwitch();
@@ -379,4 +379,22 @@ test('Strinova: хвост Unreal Engine в заголовке и старое �
     assert.equal(a.pending, null, window);
     assert.equal(tw.channel.gameName, 'Strinova', window);
   }
+});
+
+test('ускорение: проверка только захваченной игры, «нет игры» 15 с, старые 60 с переводятся один раз', async () => {
+  const asked = [];
+  const { a, tw } = make({ gameSeconds: 0, procs: async (names) => { asked.push(names); return names ? ['javaw.exe'] : ['javaw.exe', 'x.exe']; } });
+  await a.tick();
+  assert.equal(tw.channel.gameName, 'Minecraft');
+  assert.deepEqual(asked, [['javaw.exe']], 'спрашивает только про захваченную программу');
+
+  const fresh = new AutoCategory({ path: tmp(), obs: fakeObs(minecraftScene()), twitch: fakeTwitch(), procs: async () => null });
+  assert.equal(fresh.settings.desktopSeconds, 15);
+  const p = tmp();
+  fs.writeFileSync(p, JSON.stringify({ settings: { enabled: true, desktopSeconds: 60 }, mappings: {} }));
+  const old = new AutoCategory({ path: p, obs: fakeObs(minecraftScene()), twitch: fakeTwitch(), procs: async () => null });
+  assert.equal(old.settings.desktopSeconds, 15, 'старое значение по умолчанию → 15');
+  old.setSettings({ desktopSeconds: 60 });
+  const again = new AutoCategory({ path: p, obs: fakeObs(minecraftScene()), twitch: fakeTwitch(), procs: async () => null });
+  assert.equal(again.settings.desktopSeconds, 60, 'стример сам поставил 60 — остаётся');
 });
