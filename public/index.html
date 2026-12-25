@@ -42,6 +42,11 @@
   <main>
     <div class="cols">
     <div class="col">
+      <section class="card" data-sec="live" id="start-card" hidden>
+        <div class="card-head"><h2>🚀 Первые шаги</h2><button id="start-hide" class="btn small" type="button">Скрыть</button></div>
+        <ol id="start-steps" class="start-steps"></ol>
+      </section>
+
       <section class="card" data-sec="live">
         <h2>Эфир</h2>
         <div id="outputs" class="outputs"></div>
@@ -63,9 +68,10 @@
             <input type="range" id="clip-range" min="5" max="60" step="1" value="30" aria-label="Длина клипа в секундах" hidden>
           </div>
           <div class="moment-opts" title="Что ещё делать по кнопке «Отметить момент»">
-            <label><input type="checkbox" id="opt-marker" checked>Маркер Twitch</label>
-            <label><input type="checkbox" id="opt-replay">Повтор OBS</label>
+            <label title="Метка на таймлайне записи эфира на Twitch — по ней легко найти момент после стрима"><input type="checkbox" id="opt-marker" checked>Метка в записи Twitch</label>
+            <label title="Сохранить последние секунды в файл через буфер повтора OBS"><input type="checkbox" id="opt-replay">Сохранить повтор OBS</label>
           </div>
+          <div id="moment-hint" class="moment-hint" hidden></div>
         </div>
         <div class="hl" id="hl">
           <div class="hl-head">
@@ -131,7 +137,7 @@
           <h3 id="moments-count">Отметки</h3>
           <div class="moment-tools">
             <button id="moments-copy" class="btn small">Копировать</button>
-            <button id="moments-csv" class="btn small">CSV</button>
+            <button id="moments-csv" class="btn small" title="Скачать таблицу отметок для монтажа (CSV — открывается в Excel)">Таблица</button>
             <button id="moments-clear" class="btn small">Очистить</button>
           </div>
         </div>
@@ -205,7 +211,7 @@
       <section class="card" data-sec="scenes">
         <div class="card-head">
           <h2>Сцены</h2>
-          <label class="switch-label"><input type="checkbox" id="studio-toggle"><span class="switch"></span>Studio Mode</label>
+          <label class="switch-label" title="Режим студии OBS: сначала выбираете сцену в предпросмотре, потом отправляете её в эфир"><input type="checkbox" id="studio-toggle"><span class="switch"></span>Предпросмотр</label>
         </div>
         <div id="scenes" class="scene-grid"></div>
         <div id="transition-bar" class="transition-bar"></div>

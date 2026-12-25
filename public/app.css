@@ -731,3 +731,18 @@ body.lite .tabbar button[hidden] { display: none !important; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stats > .stats-more { grid-column: 1 / -1; }
 }
+
+/* ---------- Понятность: первые шаги, «?», подсказки ---------- */
+.pill.clickable { cursor: pointer; }
+.pill.clickable:hover { filter: brightness(1.25); }
+.help-btn { margin-left: 8px; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line); background: var(--card-2); color: var(--muted); font-size: 13px; font-weight: 700; line-height: 1; cursor: pointer; vertical-align: middle; padding: 0; }
+.help-btn:hover { color: var(--text); border-color: var(--accent); }
+.card-help { margin: -4px 0 12px; padding: 10px 12px; border-radius: 10px; background: #1f1a2e; border: 1px solid #3a2d5c; color: #d9cfff; font-size: 14px; }
+.start-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.start-steps li { display: grid; grid-template-columns: 26px 1fr auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 10px; background: var(--card-2); }
+.start-steps li div { display: grid; gap: 2px; min-width: 0; }
+.start-steps .mark { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font-weight: 700; color: var(--ok); }
+.start-steps li.done { opacity: .6; }
+.start-steps li.done .mark { border-color: var(--ok); }
+.moment-hint { font-size: 13px; color: #ffd28a; background: #2a2112; border: 1px solid #4a3a1c; border-radius: 10px; padding: 7px 10px; margin: 8px 0; }
+.linklike { background: none; border: 0; padding: 0; color: var(--accent-2); text-decoration: underline; cursor: pointer; font: inherit; }

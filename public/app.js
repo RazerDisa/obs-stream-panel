@@ -196,7 +196,7 @@ function onMessage(m) {
     case 'chat': addChat(m.message); break;
     case 'chatDelete': onChatDelete(m); break;
     case 'redemptionStatus': onRedemptionStatus(m); break;
-    case 'tts': S.tts = m.tts; updateTts(); break;
+    case 'tts': S.tts = m.tts; updateTts(); renderStart(); break;
     case 'notice': toast(m.text); break;
     case 'twitchEvent':
       $('#events').prepend(eventLine(m.event));
@@ -241,6 +241,7 @@ function setObsStatus(st) {
   pill.classList.toggle('err', !st.connected && !!st.error);
   pill.title = st.connected ? `OBS подключён (${st.url})` : (st.error || 'OBS не подключён');
 
+  setTimeout(refreshClarity, 0);
   if (st.connected && !was) {
     loadAll();
     clearInterval(statsTimer);
@@ -496,9 +497,9 @@ function renderOutputs() {
   const replayGroup = h('div', { class: 'out-group' },
     h('button', {
       class: `btn ${rp?.outputActive ? 'on' : ''}`, disabled: !rp,
-      title: rp ? '' : 'Включите буфер повтора в настройках OBS → Вывод',
+      title: rp ? 'Буфер повтора OBS держит последние секунды эфира, чтобы их можно было сохранить в файл кнопкой 💾' : 'Недоступно: включите буфер повтора в OBS → Настройки → Вывод → «Буфер повтора»',
       onclick: act(() => obs('ToggleReplayBuffer')),
-    }, 'Буфер повтора'),
+    }, '⏪ Буфер повтора'),
     rp?.outputActive && h('button', { class: 'btn icon', title: 'Сохранить повтор', onclick: act(() => obs('SaveReplayBuffer')) }, svgIcon(ICON.save)));
 
   const vc = S.out.vcam;
@@ -608,7 +609,7 @@ function renderSources() {
     const id = `src-${it.sceneItemId}`;
     return h('div', { class: `row ${it.sceneItemEnabled ? '' : 'off'}` },
       h('label', { class: 'name', for: id }, it.sourceName),
-      h('button', { class: 'btn small', title: 'Фильтры', onclick: () => openFilters(it.sourceName) }, 'FX'),
+      h('button', { class: 'btn small', title: 'Фильтры', onclick: () => openFilters(it.sourceName) }, 'Фильтры'),
       MEDIA_KINDS.includes(it.inputKind) && h('button', {
         class: 'btn small', title: 'Перезапустить медиа',
         onclick: act(() => obs('TriggerMediaInputAction', { inputName: it.sourceName, mediaAction: 'OBS_WEBSOCKET_MEDIA_INPUT_ACTION_RESTART' })),
@@ -664,7 +665,7 @@ function renderMixer() {
     });
     const el = h('div', { class: 'ch' },
       h('div', { class: 'ch-top' }, h('span', { class: 'name', title: inp.name }, inp.name), db,
-        h('button', { class: 'btn small', title: 'Фильтры', onclick: () => openFilters(inp.name) }, 'FX'), mute),
+        h('button', { class: 'btn small', title: 'Фильтры', onclick: () => openFilters(inp.name) }, 'Фильтры'), mute),
       h('div', { class: 'meter' }, cover),
       slider);
     channelEls.set(inp.name, { el, cover, db, mute, slider, isDragging: () => dragging });
@@ -722,6 +723,7 @@ function setTwitch(st) {
   pill.title = !st.configured ? 'Twitch не настроен' : !st.loggedIn ? 'Вход в Twitch не выполнен'
     : `${st.user.displayName} · события: ${st.eventsub}`;
 
+  setTimeout(refreshClarity, 0);
   const live = st.stream?.live;
   $('#pill-viewers').hidden = !live;
   if (live) $('#viewers').textContent = st.stream.viewers;
@@ -1160,7 +1162,7 @@ if (LITE) {
   document.body.classList.add('lite');
   document.title = 'Stream Panel Lite';
   $('.brand span').textContent = 'Stream Panel Lite';
-  const keep = new Map([[$('#outputs').closest('.card'), 'live'], [$('#moment-note').closest('.card'), 'live'],
+  const keep = new Map([[$('#start-card'), 'live'], [$('#outputs').closest('.card'), 'live'], [$('#moment-note').closest('.card'), 'live'],
     [$('#scenes').closest('.card'), 'live'], [$('#autocat-card'), 'live'], [$('#mixer').closest('.card'), 'audio']]);
   for (const el of document.querySelectorAll('main .card')) el.dataset.sec = keep.get(el) || 'none';
   for (const b of document.querySelectorAll('.tabbar button')) b.hidden = !LITE_TABS.includes(b.dataset.tab);
@@ -2402,7 +2404,7 @@ function renderMoments() {
     if (label !== lastSession) { out.push(h('div', { class: 'moment-session' }, label)); lastSession = label; }
     const meta = [
       m.recordTime != null && `запись ${fmtTime(m.recordTime)}`,
-      m.vodTime != null && `VOD ${fmtSec(m.vodTime)}`,
+      m.vodTime != null && `в записи эфира ${fmtSec(m.vodTime)}`,
       clock(m.at),
     ].filter(Boolean).join(' · ');
     const note = h('input', {
@@ -2542,7 +2544,7 @@ function renderClipRequests() {
     const label = sessionLabel(r);
     if (label !== lastSession) { out.push(h('div', { class: 'moment-session' }, label)); lastSession = label; }
     const meta = [
-      r.vodTime != null && `VOD ${fmtSec(r.vodTime)}`,
+      r.vodTime != null && `в записи эфира ${fmtSec(r.vodTime)}`,
       r.recordTime != null && `запись ${fmtTime(r.recordTime)}`,
       clock(r.at),
       r.source === 'chat' ? '💬 из чата' : '🎙 голосом',
@@ -2554,7 +2556,7 @@ function renderClipRequests() {
       c?.status === 'ready' && h('a', { href: c.url, target: '_blank', rel: 'noopener' }, `🎬 Открыть клип${c.duration ? ` (${c.duration} с)` : ''}`),
       c?.status === 'ready' && h('a', { href: c.editUrl, target: '_blank', rel: 'noopener' }, 'Обрезать / название'),
       r.replaySaved && h('span', null, '💾 Повтор сохранён'),
-      c?.status !== 'ready' && r.vodUrl && h('a', { href: r.vodUrl, target: '_blank', rel: 'noopener', title: 'Откроется запись за 30 секунд до просьбы — нажмите «Клип» в плеере Twitch' }, '▶ Открыть VOD и сделать клип'),
+      c?.status !== 'ready' && r.vodUrl && h('a', { href: r.vodUrl, target: '_blank', rel: 'noopener', title: 'Откроется запись за 30 секунд до просьбы — нажмите «Клип» в плеере Twitch' }, '▶ Открыть запись эфира и сделать клип'),
       ...(r.warnings || []).map((w) => h('span', { class: 'warn' }, w)),
     ].filter(Boolean);
     out.push(h('div', { class: `moment creq-item${r.done ? ' done' : ''}`, 'data-req': r.requestId },
@@ -2716,7 +2718,7 @@ function momentsText() {
     const label = sessionLabel(m);
     if (label !== lastSession) { if (lines.length) lines.push(''); lines.push(label); lastSession = label; }
     const t = m.streamTime != null ? fmtTime(m.streamTime) : clock(m.at);
-    const parts = [m.recordTime != null && `запись ${fmtTime(m.recordTime)}`, m.vodTime != null && `VOD ${fmtSec(m.vodTime)}`, m.clip?.url].filter(Boolean);
+    const parts = [m.recordTime != null && `запись ${fmtTime(m.recordTime)}`, m.vodTime != null && `в записи эфира ${fmtSec(m.vodTime)}`, m.clip?.url].filter(Boolean);
     lines.push(`${t} — ${m.note || 'момент'}${parts.length ? ` (${parts.join(', ')})` : ''}`);
   }
   return lines.join('\n');
@@ -3317,3 +3319,105 @@ function renderUnfollows(st) {
 }
 
 $('#streamstats-pick').addEventListener('change', (e) => { statsPick = e.target.value; statsDetail = null; renderStreamStats(); });
+
+
+// ---------- Понятность: первые шаги, подсказки «?», статусы с причинами ----------
+
+// Значки OBS и Twitch вверху: по нажатию — что не так и что сделать
+function explainObs() {
+  if (S.obs.connected) return toast(`OBS подключён (${S.obs.url})`, 'ok');
+  toast(`OBS не подключён${S.obs.error ? `: ${S.obs.error}` : ''}. Откройте OBS → Инструменты → Настройки сервера WebSocket → «Включить», затем впишите пароль в настройках панели.`);
+  $('#btn-settings').click();
+}
+function explainTwitch() {
+  const t = S.twitch || {};
+  if (t.loggedIn && t.eventsub === 'connected') return toast(`Twitch: ${t.user?.displayName}, всё работает`, 'ok');
+  if (t.loggedIn) return toast('Twitch: вход выполнен, но события (фолловы, сабы) временно не приходят — панель переподключится сама.');
+  toast('Не выполнен вход в Twitch: без него не работают клипы, метки в записи, авто-категория и чат.');
+  goTwitchLogin();
+}
+function goTwitchLogin() {
+  if (LITE) { $('#twitch')?.closest('.card')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  setTab('twitch');
+}
+for (const [id, fn] of [['#pill-obs', explainObs], ['#pill-twitch', explainTwitch]]) {
+  const el = $(id);
+  el.classList.add('clickable');
+  el.setAttribute('role', 'button');
+  el.tabIndex = 0;
+  el.addEventListener('click', fn);
+  el.addEventListener('keydown', (e) => { if (e.key === 'Enter') fn(); });
+}
+
+// Lite: карточка Twitch видна, пока не выполнен вход (иначе негде войти)
+function liteTwitchCard() {
+  if (!LITE) return;
+  const card = $('#twitch')?.closest('.card');
+  if (!card) return;
+  const need = !S.twitch?.loggedIn;
+  const sec = need ? 'live' : 'none';
+  if (card.dataset.sec === sec) return;
+  card.dataset.sec = sec;
+  if (!CARDS.some((c) => c.el === card)) CARDS.unshift({ el: card, home: card.parentElement });
+  layoutDesk();
+}
+
+// Под кнопками моментов: почему клип или метка сейчас не получатся
+function renderMomentHint() {
+  const box = $('#moment-hint');
+  if (!box) return;
+  const t = S.twitch || {};
+  const live = !!(t.stream?.live || S.out.stream?.outputActive);
+  const msg = !t.loggedIn ? 'Войдите в Twitch, чтобы делать клипы и метки в записи. Сейчас отметка сохранит только время.'
+    : !live ? 'Эфир не идёт: отметка сохранит время, а клип и метка в записи Twitch появятся только во время эфира.' : '';
+  box.hidden = !msg;
+  box.replaceChildren(msg ? h('span', null, 'ℹ ', msg, ' ', !t.loggedIn ? h('button', { class: 'linklike', type: 'button', onclick: goTwitchLogin }, 'Войти') : '') : '');
+  $('#btn-clip').title = !t.loggedIn ? 'Нужен вход в Twitch' : !live ? 'Клип можно сделать только во время эфира' : 'Клип из последних секунд эфира';
+}
+
+// Первые шаги: исчезают, когда всё готово (или по «Скрыть»)
+function renderStart() {
+  const card = $('#start-card');
+  if (!card) return;
+  const t = S.twitch || {};
+  const steps = [
+    { done: !!S.obs.connected, text: 'Подключите OBS', hint: 'OBS → Инструменты → Настройки сервера WebSocket → «Включить». Пароль оттуда впишите в настройки панели.', btn: 'Настройки', go: () => $('#btn-settings').click() },
+    { done: !!t.loggedIn, text: 'Войдите в Twitch', hint: 'Нужно для клипов, меток в записи, авто-категории и чата.', btn: 'Войти', go: goTwitchLogin },
+    ...(LITE ? [] : [{ done: (S.tts?.players || 0) > 0, text: 'Добавьте в OBS озвучку и алерты', hint: 'Источник «Браузер» с адресом плеера — без него не слышно озвучку и не видно алертов.', btn: 'Скопировать адрес', go: () => copyOverlay('/player', '1920×1080', 'плеера') }]),
+  ];
+  const left = steps.filter((x) => !x.done).length;
+  card.hidden = !left || localStorage.getItem('startHidden') === '1';
+  $('#start-steps').replaceChildren(...steps.map((x) => h('li', { class: x.done ? 'done' : '' },
+    h('span', { class: 'mark' }, x.done ? '✓' : ''),
+    h('div', null, h('b', null, x.text), x.done ? '' : h('small', { class: 'muted' }, x.hint)),
+    x.done ? '' : h('button', { class: 'btn small primary', type: 'button', onclick: x.go }, x.btn))));
+}
+$('#start-hide').addEventListener('click', () => { localStorage.setItem('startHidden', '1'); renderStart(); layoutDesk(); });
+
+// «?» у карточек: коротко и простыми словами
+const HELP = [
+  ['#start-card', null],
+  ['#outputs', 'Запуск и остановка эфира и записи. «Буфер повтора» держит последние секунды, чтобы сохранить их в файл. Ниже — здоровье эфира: если цифра жёлтая или красная, что-то не так (потери кадров, перегрузка).'],
+  ['#moment-note', 'Нажмите «Отметить момент», когда на стриме что-то интересное, — время сохранится для монтажа. «Клип» сразу делает клип Twitch из последних секунд. «Автомоменты» сами ловят яркие моменты по чату. «Клипы на потом» — моменты, когда вы сказали «клип».'],
+  ['#scenes', 'Нажмите на сцену — она сразу пойдёт в эфир. Ниже — источники текущей сцены: переключатель показывает или прячет источник, «Фильтры» — его фильтры OBS.'],
+  ['#autocat-card', 'Панель видит, какая игра захвачена в OBS, и сама ставит эту категорию на Twitch. Нет игры в кадре — «Общение». Можно привязать сцены к категориям в «Настройках и играх».'],
+  ['#mixer', 'Громкость источников OBS. Полоса показывает уровень звука, ползунок — громкость, кнопка справа выключает звук, «Фильтры» — шумодав, компрессор и т. п.'],
+  ['#overlays', 'Готовые элементы для экрана стрима. «Копировать» → в OBS: Источники → + → Браузер → вставьте адрес и размер.'],
+  ['#streamstats', 'Итоги каждого эфира: зрители, новые фолловеры и отписки, сабы, битсы, рейды, клипы и чат.'],
+  ['#texts', 'Текстовые источники OBS: поменяйте текст здесь — он сразу изменится на стриме.'],
+  ['#twitch', 'Вход в Twitch, название и категория эфира.'],
+];
+for (const [sel, text] of HELP) {
+  if (!text) continue;
+  const card = $(sel)?.closest('.card');
+  const title = card?.querySelector('h2');
+  if (!title || card.querySelector('.help-btn')) continue;
+  const tip = h('p', { class: 'card-help', hidden: true }, text);
+  const btn = h('button', { class: 'help-btn', type: 'button', title: 'Что это?', 'aria-label': 'Что это?', onclick: (e) => { e.preventDefault(); e.stopPropagation(); tip.hidden = !tip.hidden; } }, '?');
+  title.append(btn);
+  const head = title.closest('.card-head') || title;
+  head.after(tip);
+}
+
+function refreshClarity() { renderStart(); renderMomentHint(); liteTwitchCard(); }
+setInterval(refreshClarity, 3000);
