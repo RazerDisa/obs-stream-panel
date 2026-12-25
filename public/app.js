@@ -131,6 +131,8 @@ function onMessage(m) {
       if ($('#dlg-auth').open) $('#dlg-auth').close();
       break;
     case 'state':
+      metersSent = null; // новое подключение — сообщим серверу заново, нужен ли нам микшер
+      setTimeout(syncMeters, 0);
       S.settings = m.settings;
       S.macros = m.macros || [];
       S.pages = m.pages || [];
@@ -545,7 +547,13 @@ function renderStats() {
     ['Кадр', `${s.averageFrameRenderTime.toFixed(1)} мс`],
     ['Свободно', `${(s.availableDiskSpace / 1024).toFixed(1)} ГБ`, s.availableDiskSpace < 10240 ? 'warn' : ''],
   ];
-  box.replaceChildren(...items.map(([k, v, cls]) => h('div', { class: `stat ${cls || ''}` }, h('small', null, k), h('b', null, v))));
+  const tile = ([k, v, cls]) => h('div', { class: `stat ${cls || ''}` }, h('small', null, k), h('b', null, v));
+  // На виду — главное (FPS, битрейт, потери сети, CPU) и всё, где проблема; остальное — под «Ещё»
+  const main = items.filter((x, i) => [0, 1, 2, 6].includes(i) || x[2]);
+  const rest = items.filter((x) => !main.includes(x));
+  const open = box.querySelector('details')?.open;
+  box.replaceChildren(...main.map(tile), rest.length ? h('details', { class: 'stats-more', open: !!open },
+    h('summary', null, `Ещё ${rest.length}`), h('div', { class: 'stats' }, ...rest.map(tile))) : null);
 }
 
 // ---------- Отрисовка: сцены ----------
@@ -677,6 +685,17 @@ function updateChannel(inp) {
   c.mute.title = inp.muted ? 'Включить звук' : 'Выключить звук';
   c.mute.replaceChildren(svgIcon(inp.muted ? ICON.muted : ICON.speaker));
 }
+
+// Уровни звука нужны, только пока микшер на экране: свёрнутое окно и другие вкладки их не получают
+let metersSent = null;
+function syncMeters() {
+  const box = $('#mixer');
+  const on = !document.hidden && !!box && box.offsetParent !== null;
+  if (on === metersSent || ws?.readyState !== 1) return;
+  metersSent = on;
+  ws.send(JSON.stringify({ type: 'wantMeters', on }));
+}
+document.addEventListener('visibilitychange', syncMeters);
 
 function updateMeters(list) {
   for (const { name, peak } of list) {
@@ -1158,6 +1177,7 @@ function setTab(tab) {
   for (const b of document.querySelectorAll('.tabbar button')) b.classList.toggle('active', b.dataset.tab === tab);
   if (tab === 'chat') { $('#chat-badge').hidden = true; scrollChat(true); }
   layoutDesk();
+  syncMeters();
 }
 
 // Раскладывает карточки выбранной вкладки по колонкам: каждую — в самую короткую колонку
@@ -2352,6 +2372,19 @@ $('#btn-moment').addEventListener('click', act(() => addMoment(false)));
 $('#btn-clip').addEventListener('click', act(() => addMoment(true)));
 $('#moment-note').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#btn-moment').click(); });
 
+// Длинные списки показываем по 5 последних — остальное по кнопке
+const LIST_LIMIT = 5;
+const listOpen = new Set();
+function limited(list, key) {
+  return listOpen.has(key) ? list : list.slice(0, LIST_LIMIT);
+}
+function moreButton(list, key, rerender) {
+  if (list.length <= LIST_LIMIT) return null;
+  const open = listOpen.has(key);
+  return h('button', { class: 'btn small more-btn', type: 'button', onclick: () => { open ? listOpen.delete(key) : listOpen.add(key); rerender(); } },
+    open ? 'Свернуть' : `Показать все (${list.length})`);
+}
+
 function renderMoments() {
   const box = $('#moments');
   const list = S.moments;
@@ -2359,12 +2392,12 @@ function renderMoments() {
   for (const id of ['#moments-copy', '#moments-csv', '#moments-clear']) $(id).disabled = !list.length;
   if (box.contains(document.activeElement) && document.activeElement.classList.contains('note')) return; // не мешаем печатать
   if (!list.length) {
-    box.replaceChildren(h('div', { class: 'empty' }, 'Нажимайте «Отметить момент», когда на стриме происходит что-то интересное. После стрима здесь будет точное время для монтажа.'));
+    box.replaceChildren(h('div', { class: 'empty' }, 'Пока пусто. «Отметить момент» запомнит время для монтажа.'));
     return;
   }
   const out = [];
   let lastSession;
-  for (const m of list) {
+  for (const m of limited(list, 'moments')) {
     const label = sessionLabel(m);
     if (label !== lastSession) { out.push(h('div', { class: 'moment-session' }, label)); lastSession = label; }
     const meta = [
@@ -2396,7 +2429,7 @@ function renderMoments() {
       h('span', { class: 'meta' }, meta),
       h('div', { class: 'extra' }, extra)));
   }
-  box.replaceChildren(...out);
+  box.replaceChildren(...out, moreButton(list, 'moments', renderMoments) || '');
 }
 
 // ---------- Анализатор: автомоменты ----------
@@ -2499,13 +2532,13 @@ function renderClipRequests() {
   const box = $('#creq-list');
   if (!list.length) {
     $('#creq-timeline').hidden = true;
-    box.replaceChildren(h('div', { class: 'empty' }, 'Скажите вслух «клип», «заклипай», «это в клип» (включите «Слушать голос») или напишите это в чате со своего аккаунта — панель поставит маркер на таймлайне VOD и запомнит момент. После стрима нарежьте клипы и отметьте готовые галочкой. Список хранится до закрытия приложения.'));
+    box.replaceChildren(h('div', { class: 'empty' }, 'Скажите «клип» вслух или в чате — момент попадёт сюда. После стрима нарежьте и отметьте галочкой.'));
     return;
   }
   renderClipTimeline();
   const out = [];
   let lastSession;
-  for (const r of list) {
+  for (const r of limited(list, 'creq')) {
     const label = sessionLabel(r);
     if (label !== lastSession) { out.push(h('div', { class: 'moment-session' }, label)); lastSession = label; }
     const meta = [
@@ -2535,7 +2568,7 @@ function renderClipRequests() {
       h('span', { class: 'meta' }, meta),
       extra.length && h('div', { class: 'extra' }, extra)));
   }
-  box.replaceChildren(...out);
+  box.replaceChildren(...out, moreButton(list, 'creq', renderClipRequests) || '');
 }
 
 // Таймлайн последнего эфира: точки — просьбы клипа (оранжевые — ждут, зелёные — готово)
@@ -2828,9 +2861,8 @@ function renderOverlays() {
   const box = $('#overlays');
   if (!box) return;
   const wasOpen = box.querySelector('.ov-poll-set')?.open;
-  const row = (icon, name, desc, path, size, extra) => h('div', { class: 'ov-row' },
-    h('div', { class: 'ov-main' }, h('b', null, `${icon} ${name}`), h('small', { class: 'muted' }, desc),
-      h('code', { class: 'ov-url' }, overlayBase() + path)),
+  const row = (icon, name, desc, path, size, extra) => h('div', { class: 'ov-row', title: `${desc}\n${overlayBase() + path}` },
+    h('div', { class: 'ov-main' }, h('b', null, `${icon} ${name}`), h('small', { class: 'muted' }, size)),
     h('button', { class: 'btn small primary', type: 'button', onclick: act(() => copyOverlay(path, size, `«${name}»`)) }, 'Копировать'),
     extra || null);
 
@@ -2998,7 +3030,7 @@ function renderAutoCategory() {
 
   if (!S.twitch?.loggedIn) parts.push(h('div', { class: 'empty' }, 'Войдите в Twitch, чтобы панель меняла категорию сама.'));
   else if (!s.enabled) {
-    parts.push(h('p', { class: 'muted' }, 'Панель смотрит, какую игру захватывает OBS («Захват игры» или «Захват окна» в текущей сцене), и сама меняет категорию на Twitch. Нет игры в кадре (браузер, картинка, моделька) — «Общение». Спросит только если на Twitch несколько похожих категорий.'));
+    parts.push(h('p', { class: 'muted' }, 'Включите — категория на Twitch будет меняться по игре в OBS. Нет игры в кадре — «Общение».'));
   } else {
     const cur = st.current;
     const map = cur && (cur.exe === '#desktop' ? { category: s.desktop } : cur.exe.startsWith('#scene:') ? { category: s.scenes[cur.title.slice(7, -1)] } : st.mappings.find((m) => m.exe === cur.exe));
@@ -3217,10 +3249,14 @@ function renderStreamStats() {
       ['Писали в чат', fmtNum(s.chatters)],
     ];
     const d = statsDetail?.id === s.id ? statsDetail : null;
+    const tile = ([k, v, cls]) => h('div', { class: `stat ${cls || ''}` }, h('small', null, k), h('b', null, v));
     box.replaceChildren(
       h('p', { class: 'muted ss-title' }, s.live ? h('b', { class: 'ss-live' }, '● в эфире ') : '', s.title || ''),
-      h('div', { class: 'stats' }, tiles.map(([k, v, cls]) => h('div', { class: `stat ${cls || ''}` }, h('small', null, k), h('b', null, v)))),
-      d ? statsLists(d) : h('p', { class: 'muted' }, 'Загрузка подробностей…'));
+      h('div', { class: 'stats' }, ...tiles.filter((t, i) => [0, 1, 3, 5].includes(i) || t[2]).map(tile),
+        h('details', { class: 'stats-more', ...keepOpen('ss-tiles') }, h('summary', null, 'Ещё цифры'),
+          h('div', { class: 'stats' }, ...tiles.filter((t, i) => ![0, 1, 3, 5].includes(i) && !t[2]).map(tile)))),
+      h('details', { class: 'stats-more ss-all', ...keepOpen('ss-all') }, h('summary', null, 'Кто зафолловил, отписался, сабы, клипы, чат'),
+        d ? statsLists(d) : h('p', { class: 'muted' }, 'Загрузка подробностей…')));
     if (!d || (s.live && Date.now() - statsDetailAt > 10_000)) loadStatsDetail(s.id);
   }
   renderUnfollows(st);

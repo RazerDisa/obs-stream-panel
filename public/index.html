@@ -52,19 +52,19 @@
       <section class="card" data-sec="live">
         <h2>Моменты и клипы</h2>
         <div class="moment-form">
-          <input id="moment-note" maxlength="100" placeholder="Что случилось? Станет названием клипа (необязательно)" autocomplete="off">
+          <input id="moment-note" maxlength="100" placeholder="Название (необязательно)" title="Что случилось? Станет названием клипа и отметки" autocomplete="off">
           <div class="moment-btns">
             <button id="btn-moment" class="btn primary">📍 Отметить момент</button>
             <button id="btn-clip" class="btn clip">🎬 Клип <span id="clip-len">30 с</span></button>
           </div>
-          <div class="clip-len">
-            <span class="lbl">Длина клипа — последние</span>
+          <div class="clip-len" title="Клип берёт последние секунды эфира">
+            <span class="lbl">Клип, с:</span>
             <div class="presets" id="clip-presets"></div>
-            <input type="range" id="clip-range" min="5" max="60" step="1" value="30" aria-label="Длина клипа в секундах">
+            <input type="range" id="clip-range" min="5" max="60" step="1" value="30" aria-label="Длина клипа в секундах" hidden>
           </div>
-          <div class="moment-opts">
-            <label><input type="checkbox" id="opt-marker" checked>Маркер на Twitch</label>
-            <label><input type="checkbox" id="opt-replay">Сохранять повтор OBS</label>
+          <div class="moment-opts" title="Что ещё делать по кнопке «Отметить момент»">
+            <label><input type="checkbox" id="opt-marker" checked>Маркер Twitch</label>
+            <label><input type="checkbox" id="opt-replay">Повтор OBS</label>
           </div>
         </div>
         <div class="hl" id="hl">
@@ -76,14 +76,14 @@
             <div class="hl-bar"><i id="hl-fill"></i><b id="hl-thr"></b></div>
             <span id="hl-reason" class="hl-reason">Ждём эфира</span>
           </div>
-          <div class="hl-modes">
-            <label><input type="checkbox" id="hl-marker">📍 Отметка и маркер</label>
-            <label><input type="checkbox" id="hl-replay">💾 Повтор OBS</label>
-            <label><input type="checkbox" id="hl-clip">🎬 Клип Twitch</label>
-          </div>
           <details id="hl-more">
-            <summary>Настройки анализатора</summary>
+            <summary>⚙ Настройки</summary>
             <div class="hl-set">
+              <div class="hl-modes"><span class="lbl">Что делать:</span>
+                <label><input type="checkbox" id="hl-marker">📍 Отметка и маркер</label>
+                <label><input type="checkbox" id="hl-replay">💾 Повтор OBS</label>
+                <label><input type="checkbox" id="hl-clip">🎬 Клип Twitch</label>
+              </div>
               <label class="hl-sens"><span>Чувствительность <output id="hl-sens-val">5</output></span>
                 <input type="range" id="hl-sens" min="1" max="10" step="1" aria-label="Чувствительность">
                 <span class="hint"><span>реже, только самое яркое</span><span>чаще</span></span>
@@ -114,14 +114,16 @@
             <label class="switch-label"><input type="checkbox" id="creq-listen"><span class="switch"></span>🎙 Слушать голос стримера</label>
             <span id="creq-voice-st" class="creq-st"></span>
           </div>
+          <details class="creq-set">
+          <summary>⚙ Что делать, когда прошу клип</summary>
           <div class="creq-modes" title="Что делать, когда стример просит клип. Маркер на таймлайне VOD ставится всегда">
-            <span class="lbl">Когда прошу клип:</span>
             <label><input type="checkbox" checked disabled>📍 Маркер</label>
             <label><input type="checkbox" id="creq-replay">💾 Повтор OBS</label>
             <label><input type="checkbox" id="creq-clip">🎬 Клип Twitch</label>
             <label class="creq-len" id="creq-len-wrap" hidden title="Длину можно назвать в просьбе: «клип 15 секунд», «клип на минуту», «заклипай последние 45». Если не назвать — берётся это значение">последние <input type="number" id="creq-cliplen" min="5" max="60"> с, если не назвать во фразе</label>
             <label class="creq-len" id="creq-fb-wrap" hidden title="Клип режется из записи эфира и заканчивается на вашей просьбе. Если запись недоступна (на канале выключено «Сохранять прошедшие трансляции», нет разрешения на клипы), можно снять обычный клип Twitch — но в него попадёт то, что было ПОСЛЕ просьбы"><input type="checkbox" id="creq-fallback">если из записи эфира не вышло — обычный клип (после просьбы)</label>
           </div>
+          </details>
           <div class="creq-timeline" id="creq-timeline" hidden></div>
           <div id="creq-list" class="moments"></div>
         </div>
@@ -138,7 +140,7 @@
 
       <section class="card" data-sec="live" id="overlays-card">
         <h2>📺 Оверлеи для OBS</h2>
-        <p class="muted small-note">Скопируйте адрес → в OBS: Источники → + → <b>Браузер</b> → вставьте адрес и размер.</p>
+        <p class="muted small-note">Копировать → в OBS: Источники → + → <b>Браузер</b>.</p>
         <div id="overlays"></div>
       </section>
 

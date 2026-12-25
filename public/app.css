@@ -695,3 +695,39 @@ body.lite .tabbar button[hidden] { display: none !important; }
 @media (min-width: 900px) {
   body.lite.desk-tabs main { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---------- Компактный вид (1.8): меньше текста и настроек на виду ---------- */
+.moment-btns .btn { min-height: 46px; font-size: 15px; }
+.moment-form { gap: 6px; }
+.moment-form > input { min-height: 38px; }
+.clip-len { grid-template-columns: auto 1fr; }
+.stats { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 6px; }
+.stat { padding: 6px 9px; }
+.stat b { font-size: 15px; }
+.stats > .stats-more { grid-column: 1 / -1; }
+.stats-more summary, .creq-set summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 2px 0; }
+.stats-more .stats { margin-top: 6px; }
+.creq-set { margin-bottom: 8px; }
+.creq-set .creq-modes { margin: 6px 0 0; }
+.hl-set .hl-modes { margin-bottom: 8px; }
+.hl-set .lbl { color: var(--muted); font-size: 13px; }
+.more-btn { width: 100%; margin-top: 6px; }
+.card h3 { margin: 12px 0 6px; }
+.ov-row { padding: 7px 0; }
+.ov-main small { font-size: 12px; }
+/* Микшер: на широком экране каждая дорожка в одну строку */
+.mixer { container-type: inline-size; gap: 6px; }
+@container (min-width: 620px) {
+  .ch { grid-template-columns: minmax(120px, 220px) minmax(0, 1fr) auto auto auto; column-gap: 12px; row-gap: 4px; align-items: center; padding: 8px 10px; }
+  .ch-top { display: contents; }
+  .ch .name { grid-column: 1; grid-row: 1 / 3; }
+  .ch .meter { grid-column: 2; grid-row: 1; }
+  .ch > input[type=range] { grid-column: 2; grid-row: 2; }
+  .ch .db { grid-column: 3; grid-row: 1 / 3; }
+  .ch-top .btn { grid-column: 4; grid-row: 1 / 3; }
+  .ch .mute { grid-column: 5; grid-row: 1 / 3; }
+}
+@media (max-width: 600px) {
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stats > .stats-more { grid-column: 1 / -1; }
+}
