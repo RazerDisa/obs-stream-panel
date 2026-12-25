@@ -688,3 +688,10 @@ a.btn { text-decoration: none; }
 .ov-poll-set { padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
 .ov-poll-set .check { display: flex; gap: 8px; align-items: center; margin: 6px 0; font-size: 13px; }
 .ov-color input[type=color] { width: 100%; height: 38px; padding: 2px; border-radius: 8px; border: 1px solid var(--line); background: none; }
+
+/* ---------- Stream Panel Lite: «Эфир» и «Звук», без чата и лишних карточек ---------- */
+body.lite [data-sec="none"], body.lite .col-chat, body.lite #desk-layout-set { display: none !important; }
+body.lite .tabbar button[hidden] { display: none !important; }
+@media (min-width: 900px) {
+  body.lite.desk-tabs main { grid-template-columns: minmax(0, 1fr); }
+}

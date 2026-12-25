@@ -1132,14 +1132,29 @@ if (APP) {
 // ---------- Вкладки: на телефоне внизу, на компьютере сверху (или всё на одной странице) ----------
 
 const deskMQ = matchMedia('(min-width: 900px)');
-const deskMode = () => localStorage.getItem('deskLayout') || 'tabs';
+// Stream Panel Lite (отдельное приложение или адрес /lite): две вкладки — «Эфир» (эфир, клипы, сцены,
+// авто-категория) и «Звук». Остальные карточки скрыты, чата нет.
+const LITE = /^\/lite\/?$/.test(location.pathname) || new URLSearchParams(location.search).has('lite');
+const LITE_TABS = ['live', 'audio'];
+const TAB_KEY = LITE ? 'liteTab' : 'tab';
+if (LITE) {
+  document.body.classList.add('lite');
+  document.title = 'Stream Panel Lite';
+  $('.brand span').textContent = 'Stream Panel Lite';
+  const keep = new Map([[$('#outputs').closest('.card'), 'live'], [$('#moment-note').closest('.card'), 'live'],
+    [$('#scenes').closest('.card'), 'live'], [$('#autocat-card'), 'live'], [$('#mixer').closest('.card'), 'audio']]);
+  for (const el of document.querySelectorAll('main .card')) el.dataset.sec = keep.get(el) || 'none';
+  for (const b of document.querySelectorAll('.tabbar button')) b.hidden = !LITE_TABS.includes(b.dataset.tab);
+}
+const deskMode = () => (LITE ? 'tabs' : localStorage.getItem('deskLayout') || 'tabs');
 // Карточки и их исходные колонки — чтобы вернуть на место при выходе из режима вкладок
-const CARDS = [...document.querySelectorAll('main .col:not(.col-chat) > .card')].map((el) => ({ el, home: el.parentElement }));
+const CARDS = [...document.querySelectorAll('main .col:not(.col-chat) > .card')].filter((el) => el.dataset.sec !== 'none').map((el) => ({ el, home: el.parentElement }));
 
 function setTab(tab) {
+  if (LITE && !LITE_TABS.includes(tab)) tab = 'live';
   if (tab === 'chat' && deskMQ.matches && deskMode() === 'tabs') tab = 'live'; // на ПК чат и так виден
   document.body.dataset.tab = tab;
-  localStorage.setItem('tab', tab);
+  localStorage.setItem(TAB_KEY, tab);
   for (const b of document.querySelectorAll('.tabbar button')) b.classList.toggle('active', b.dataset.tab === tab);
   if (tab === 'chat') { $('#chat-badge').hidden = true; scrollChat(true); }
   layoutDesk();
@@ -1175,7 +1190,7 @@ for (const r of document.querySelectorAll('[name=deskLayout]')) {
   r.addEventListener('change', () => { localStorage.setItem('deskLayout', r.value); setTab(document.body.dataset.tab); });
 }
 $(`#desk-${deskMode()}`).checked = true;
-setTab(localStorage.getItem('tab') || 'live');
+setTab(localStorage.getItem(TAB_KEY) || 'live');
 
 // ---------- Текстовые источники ----------
 

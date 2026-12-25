@@ -1,7 +1,7 @@
 {
   "name": "obs-stream-panel",
   "productName": "Stream Panel",
-  "version": "1.7.1",
+  "version": "1.8.0",
   "description": "Панель управления стримом: OBS + Twitch. Работает в браузере, на телефоне и как док в OBS.",
   "author": "RazerDisa",
   "homepage": "https://github.com/RazerDisa/obs-stream-panel",
@@ -11,7 +11,9 @@
     "start": "node server.js",
     "test": "node --test test/tts/*.test.js test/*.test.mjs",
     "app": "electron .",
-    "dist": "electron-builder --win --publish never"
+    "dist": "electron-builder --win --publish never",
+    "app:lite": "electron . --lite",
+    "dist:lite": "electron-builder --win -c electron-builder-lite.json --publish never"
   },
   "engines": {
     "node": ">=18"

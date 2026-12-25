@@ -1,0 +1,56 @@
+{
+  "appId": "app.streampanel.lite",
+  "productName": "Stream Panel Lite",
+  "copyright": "MIT",
+  "directories": {
+    "output": "dist-lite",
+    "buildResources": "build"
+  },
+  "files": [
+    "electron/**",
+    "lib/**",
+    "public/**",
+    "package.json"
+  ],
+  "asar": true,
+  "win": {
+    "target": [
+      {
+        "target": "nsis",
+        "arch": [
+          "x64"
+        ]
+      }
+    ],
+    "icon": "build/icon.png",
+    "artifactName": "Stream-Panel-Lite-Setup-${version}.${ext}"
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "Stream Panel Lite",
+    "uninstallDisplayName": "Stream Panel Lite",
+    "deleteAppDataOnUninstall": false,
+    "installerLanguages": [
+      "ru_RU"
+    ],
+    "language": "1049"
+  },
+  "publish": [
+    {
+      "provider": "github",
+      "owner": "RazerDisa",
+      "repo": "obs-stream-panel",
+      "releaseType": "release",
+      "channel": "lite"
+    }
+  ],
+  "extends": null,
+  "extraMetadata": {
+    "streamPanelEdition": "lite",
+    "name": "stream-panel-lite"
+  }
+}

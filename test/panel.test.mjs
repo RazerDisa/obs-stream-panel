@@ -322,3 +322,18 @@ test('оверлей: опрос и прогноз независимы, зак�
   ws.close();
   panel.twitch.poll = null; panel.twitch.prediction = null;
 });
+
+test('Stream Panel Lite: страница /lite и свой порт по умолчанию', async () => {
+  const r = await fetch(`${base}/lite`);
+  assert.equal(r.status, 200);
+  const html = await r.text();
+  assert.match(html, /id="mixer"/);
+  assert.match(html, /id="autocat-card"/);
+  const d2 = fs.mkdtempSync(path.join(os.tmpdir(), 'lite-test-'));
+  const saved = process.env.PORT; delete process.env.PORT;
+  try {
+    const lite = await startPanel({ dataDir: path.join(d2, 'data'), configPath: path.join(d2, 'config.json'), defaultPort: 0 });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(d2, 'config.json'), 'utf8')).port, 0, 'порт по умолчанию из defaultPort');
+    await lite.close();
+  } finally { if (saved != null) process.env.PORT = saved; }
+});

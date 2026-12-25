@@ -17,8 +17,14 @@ const ICON = path.join(HERE, 'icons', 'icon.png');
 const TRAY_ON = path.join(HERE, 'icons', 'tray-on.png');
 const TRAY_OFF = path.join(HERE, 'icons', 'tray-off.png');
 
-app.setName('Stream Panel');
-app.setAppUserModelId('app.streampanel.desktop');
+// Stream Panel Lite — отдельное приложение из того же кода: свои настройки, порт 3001, две вкладки.
+// Сборка Lite помечает package.json полем streamPanelEdition (см. electron-builder-lite.json).
+const PKG = (() => { try { return JSON.parse(fs.readFileSync(path.join(HERE, '..', 'package.json'), 'utf8')); } catch { return {}; } })();
+const LITE = PKG.streamPanelEdition === 'lite' || process.argv.includes('--lite') || process.env.SP_LITE === '1';
+const NAME = LITE ? 'Stream Panel Lite' : 'Stream Panel';
+app.setName(NAME);
+if (LITE) app.setPath('userData', path.join(app.getPath('appData'), NAME)); // своя папка настроек, отдельно от полной версии
+app.setAppUserModelId(LITE ? 'app.streampanel.lite' : 'app.streampanel.desktop');
 
 // Только одна копия: повторный запуск показывает уже открытое окно.
 if (!app.requestSingleInstanceLock()) {
@@ -26,7 +32,7 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('second-instance', () => showWindow());
   app.whenReady().then(main).catch((e) => {
-    dialog.showErrorBox('Stream Panel', `Не удалось запустить панель:\n${e.message}`);
+    dialog.showErrorBox(NAME, `Не удалось запустить панель:\n${e.message}`);
     app.exit(1);
   });
 }
@@ -92,13 +98,37 @@ function copyOldInstall(dir) {
   if (fs.existsSync(data)) fs.cpSync(data, path.join(USER(), 'data'), { recursive: true });
 }
 
+// Lite при первом запуске предлагает взять подключение к OBS и авто-категорию из полной версии.
+// Вход в Twitch не копируем: у Twitch одноразовые токены обновления, и одна из программ разлогинилась бы.
+async function migrateLiteFromFull() {
+  const full = path.join(app.getPath('appData'), 'Stream Panel');
+  if (!fs.existsSync(path.join(full, 'config.json'))) return;
+  const { response } = await dialog.showMessageBox({
+    type: 'question', title: NAME,
+    message: 'Взять настройки из Stream Panel?',
+    detail: 'Будут скопированы подключение к OBS, пароль панели и игры авто-категории. В Twitch нужно будет войти один раз заново. Полная версия не изменится.',
+    buttons: ['Перенести', 'Начать с нуля'], defaultId: 0, cancelId: 1, noLink: true,
+  });
+  if (response !== 0) return;
+  try {
+    const cfg = JSON.parse(fs.readFileSync(path.join(full, 'config.json'), 'utf8'));
+    if (!cfg.port || cfg.port === 3000) cfg.port = 3001; // чтобы Lite и полная версия не мешали друг другу
+    fs.writeFileSync(path.join(USER(), 'config.json'), JSON.stringify(cfg, null, 2), { mode: 0o600 });
+    const ac = path.join(full, 'data', 'auto-category.json');
+    if (fs.existsSync(ac)) { fs.mkdirSync(path.join(USER(), 'data'), { recursive: true }); fs.copyFileSync(ac, path.join(USER(), 'data', 'auto-category.json')); }
+  } catch (e) {
+    dialog.showErrorBox(NAME, `Не удалось перенести настройки: ${e.message}`);
+  }
+}
+
 async function migrateIfFirstRun() {
   if (fs.existsSync(path.join(USER(), 'config.json'))) return;
+  if (LITE) return migrateLiteFromFull();
   const found = findOldInstall();
   const buttons = found ? ['Перенести', 'Выбрать другую папку…', 'Начать с нуля'] : ['Выбрать папку…', 'Начать с нуля'];
   const { response } = await dialog.showMessageBox({
     type: 'question',
-    title: 'Stream Panel',
+    title: NAME,
     message: 'Перенести настройки из браузерной версии?',
     detail: found
       ? `Найдена папка панели:\n${found}\n\nБудут скопированы настройки OBS и Twitch, кнопки, моменты и вход в Twitch. Старая папка не изменится.`
@@ -118,7 +148,7 @@ async function migrateIfFirstRun() {
   try {
     copyOldInstall(dir);
   } catch (e) {
-    dialog.showErrorBox('Stream Panel', `Не удалось перенести настройки: ${e.message}`);
+    dialog.showErrorBox(NAME, `Не удалось перенести настройки: ${e.message}`);
   }
 }
 
@@ -134,7 +164,7 @@ function createWindow(show) {
     width: 1400, height: 900, minWidth: 360, minHeight: 500,
     ...(visible ? b : {}),
     show: false,
-    title: 'Stream Panel',
+    title: NAME,
     icon: ICON,
     backgroundColor: '#0e0e10',
     autoHideMenuBar: true,
@@ -149,7 +179,7 @@ function createWindow(show) {
   if (prefs.maximized) win.maximize();
   Menu.setApplicationMenu(null);
   const origin = `http://localhost:${panel.port}`;
-  win.loadURL(origin);
+  win.loadURL(LITE ? `${origin}/lite` : origin);
 
   // Ссылки (клипы, twitch.tv/activate, README) открываются в обычном браузере.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -180,7 +210,7 @@ function createWindow(show) {
     e.preventDefault();
     win.hide();
     if (!prefs.trayHintShown && Notification.isSupported()) {
-      new Notification({ title: 'Stream Panel работает в трее', body: 'Телефон и кнопки продолжают работать. Чтобы выйти, нажмите на значок в трее → «Выход».', icon: ICON }).show();
+      new Notification({ title: `${NAME} работает в трее`, body: 'Телефон и кнопки продолжают работать. Чтобы выйти, нажмите на значок в трее → «Выход».', icon: ICON }).show();
       prefs.trayHintShown = true;
       savePrefs();
     }
@@ -213,7 +243,7 @@ function destroyPlayerWindow() {
   if (playerWin) { playerWin.destroy(); playerWin = null; }
 }
 function notify(body) {
-  if (Notification.isSupported()) new Notification({ title: 'Stream Panel', body, icon: ICON }).show();
+  if (Notification.isSupported()) new Notification({ title: NAME, body, icon: ICON }).show();
 }
 
 function trayImage(on) {
@@ -238,7 +268,7 @@ function buildTrayMenu() {
           { label: 'Показать QR-код', click: () => { showWindow(); win.webContents.send('show-settings'); } }]
         : [{ label: 'Нет сети', enabled: false }],
     },
-    { label: 'Плеер озвучки и алертов для OBS (копировать адрес)', click: () => clipboard.writeText(`http://localhost:${panel.port}/player`) },
+    ...(LITE ? [] : [{ label: 'Плеер озвучки и алертов для OBS (копировать адрес)', click: () => clipboard.writeText(`http://localhost:${panel.port}/player`) },
     {
       label: 'Воспроизводить озвучку в приложении (без OBS)', type: 'checkbox', checked: prefs.playInApp, click: (i) => {
         prefs.playInApp = i.checked; savePrefs();
@@ -247,7 +277,7 @@ function buildTrayMenu() {
           notify('Озвучка и звуки алертов теперь идут из приложения. Не добавляйте плеер ещё и в OBS — иначе всё прозвучит дважды. Картинки алертов на стриме видны только через плеер в OBS.');
         } else destroyPlayerWindow();
       },
-    },
+    }]),
     { type: 'separator' },
     { label: 'Запускать вместе с Windows', type: 'checkbox', checked: autostart(), click: (i) => { setAutostart(i.checked); pushState(); } },
     { label: 'Сворачивать в трей при закрытии', type: 'checkbox', checked: prefs.minimizeToTray, click: (i) => { prefs.minimizeToTray = i.checked; savePrefs(); pushState(); } },
@@ -256,7 +286,7 @@ function buildTrayMenu() {
     { type: 'separator' },
     { label: 'Выход', click: () => { quitting = true; app.quit(); } },
   ]));
-  tray.setToolTip(`Stream Panel ${app.getVersion()} — ${obsConnected ? 'OBS подключён' : 'OBS не подключён'}`);
+  tray.setToolTip(`${NAME} ${app.getVersion()} — ${obsConnected ? 'OBS подключён' : 'OBS не подключён'}`);
 }
 
 function createTray() {
@@ -359,9 +389,10 @@ async function main() {
       dataDir: path.join(USER(), 'data'),
       configPath: path.join(USER(), 'config.json'),
       localToken,
+      defaultPort: LITE ? 3001 : 3000,
     });
   } catch (e) {
-    dialog.showErrorBox('Stream Panel', e.message);
+    dialog.showErrorBox(NAME, e.message);
     app.exit(1);
     return;
   }
@@ -377,7 +408,7 @@ async function main() {
   registerGlobalKeys(panel.macros.list);
 
   createTray();
-  if (prefs.playInApp) createPlayerWindow();
+  if (prefs.playInApp && !LITE) createPlayerWindow();
   createWindow(!process.argv.includes('--hidden'));
   initUpdater();
 }
