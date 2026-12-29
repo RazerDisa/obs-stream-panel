@@ -412,3 +412,26 @@ test('«Захват любого полноэкранного приложен�
   assert.equal(a.current.source, 'запущенная программа');
   assert.equal(tw.channel.gameId, '394568', 'категория RimWorld');
 });
+
+test('Twitch не принял категорию — панель пробует снова через 30 с, а не ждёт смены игры', async () => {
+  const scenes = { 'Игра': { items: [{ sourceName: 'Игра', inputKind: 'game_capture', sceneItemEnabled: true }] },
+    inputs: { 'Игра': { capture_mode: 'window', window: 'RimWorld by Ludeon Studios:UnityWndClass:RimWorld.exe' } } };
+  const { a, tw, advance } = make({ scenes, gameSeconds: 0, procs: async () => ['rimworld.exe'] });
+  tw.search = () => [{ id: '394568', name: 'RimWorld', art: '' }];
+  const orig = tw.action.bind(tw);
+  let fail = true;
+  tw.action = async (n, p) => {
+    if (n === 'updateChannel' && fail) throw new Error('Twitch временно недоступен');
+    if (n === 'updateChannel') { tw.channel = { gameId: p.gameId, gameName: 'RimWorld' }; return tw.channel; }
+    return orig(n, p);
+  };
+  await a.tick();
+  assert.equal(a.current.exe, 'rimworld.exe');
+  assert.match(a.error, /Пробую снова/);
+  fail = false;
+  advance(10_000); await a.tick();
+  assert.equal(tw.channel.gameName, 'Just Chatting', 'раньше 30 с не дёргаем Twitch');
+  advance(25_000); await a.tick();
+  assert.equal(tw.channel.gameName, 'RimWorld');
+  assert.equal(a.error, '');
+});

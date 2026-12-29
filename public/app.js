@@ -3040,7 +3040,7 @@ function renderAutoCategory() {
       h('div', null, h('small', { class: 'muted' }, 'На стриме'), h('b', null, cur ? gameName(cur) : '—'),
         cur ? h('small', { class: 'muted' }, cur.exe.startsWith('#') ? cur.source : `${cur.exe} · ${cur.source}`) : h('small', { class: 'muted' }, 'игра не найдена в сцене OBS')),
       h('div', null, h('small', { class: 'muted' }, 'Категория Twitch'), h('b', null, nowCat || '—'),
-        map ? h('small', { class: 'muted' }, map.category ? `${cur.exe === '#desktop' ? 'когда игры нет' : cur.exe.startsWith('#scene:') ? 'для этой сцены' : 'для этой игры'}: ${map.category.name}` : 'не меняется') : null)));
+        map ? h('small', { class: 'muted' }, map.category ? `${cur.exe === '#desktop' ? 'когда игры нет' : cur.exe.startsWith('#scene:') ? 'для этой сцены' : 'для этой игры'}: ${map.category.name}` : h('span', { class: 'warn' }, '⚠ для этой игры выбрано «не менять» — поменяйте в «Настройки и игры»')) : null)));
   }
 
   // Новая игра: какую категорию ставить
