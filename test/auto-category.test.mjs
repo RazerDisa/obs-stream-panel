@@ -398,3 +398,17 @@ test('ускорение: проверка только захваченной �
   const again = new AutoCategory({ path: p, obs: fakeObs(minecraftScene()), twitch: fakeTwitch(), procs: async () => null });
   assert.equal(again.settings.desktopSeconds, 60, 'стример сам поставил 60 — остаётся');
 });
+
+test('«Захват любого полноэкранного приложения»: RimWorld из списка игр распознаётся по запущенной программе', async () => {
+  const scenes = { 'Игра': { items: [{ sourceName: 'Игра', inputKind: 'game_capture', sceneItemEnabled: true }] },
+    inputs: { 'Игра': { capture_mode: 'any_fullscreen' } } };
+  const { a, tw, advance } = make({ scenes, procs: async () => ['explorer.exe', 'rimworldwin64.exe'] });
+  await a.tick();
+  assert.equal(a.current.exe, '#desktop', 'новая игра неизвестна — OBS не говорит, что в кадре');
+  a.mappings['rimworldwin64.exe'] = { exe: 'rimworldwin64.exe', title: 'RimWorld by Ludeon Studios', category: { id: '394568', name: 'RimWorld' } };
+  a.allProcs = null;
+  await a.tick(); advance(61_000); await a.tick();
+  assert.equal(a.current.exe, 'rimworldwin64.exe');
+  assert.equal(a.current.source, 'запущенная программа');
+  assert.equal(tw.channel.gameId, '394568', 'категория RimWorld');
+});
