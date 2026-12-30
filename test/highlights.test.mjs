@@ -320,3 +320,29 @@ test('голос: клип заканчивается на самом слове
   const cr3 = new ClipRequests({ obs, twitch, settings: { clip: false }, now: () => t });
   assert.equal((await cr3.add({ phrase: 'клип', agoMs: 10 * 60_000 })).at, t - 60_000);
 });
+
+test('клип вышел «после просьбы» — просьба получает перерезанный клип и пояснение', async () => {
+  const { ClipRequests } = await import('../lib/clip-requests.js');
+  const obs = { connected: true, call: async (req) => (req === 'GetStreamStatus' ? { outputActive: true, outputDuration: 600_000 } : { outputActive: false }) };
+  const checks = [];
+  const twitch = {
+    stream: { live: true },
+    publicState: () => ({ loggedIn: true }),
+    action: async (name, p) => {
+      if (name === 'marker') return { position_seconds: 600 };
+      if (name === 'createClip') return { id: 'wrong', duration: 30, source: 'vod', vodOffset: 600, sentOffset: 600, vodId: 'v1', mode: 'end' };
+      if (name === 'getClip') return p.id === 'wrong' ? { id: 'wrong', url: 'https://clips.twitch.tv/wrong', vodOffset: 600, duration: 30 } : { id: 'right', url: 'https://clips.twitch.tv/right', vodOffset: 570, duration: 30 };
+      if (name === 'checkVodClip') { checks.push(p); return p.clip.id === 'wrong' ? { id: 'right', duration: 30 } : null; }
+      return null;
+    },
+  };
+  const cr = new ClipRequests({ obs, twitch, settings: { clip: true, clipDuration: 30 }, pollMs: 1 });
+  const r = await cr.add({ phrase: 'это в клип' });
+  await new Promise((res) => setTimeout(res, 50));
+  assert.equal(checks.length, 1, 'перерезанный клип повторно не проверяем');
+  assert.equal(checks[0].end, 600);
+  assert.equal(r.clip.id, 'right');
+  assert.equal(r.clip.url, 'https://clips.twitch.tv/right');
+  assert.equal(r.clip.status, 'ready');
+  assert.ok(r.warnings.some((w) => /нарезан заново/.test(w)));
+});

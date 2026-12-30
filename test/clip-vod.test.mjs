@@ -88,3 +88,32 @@ test('без точки конца (старый вызов) — обычный 
   assert.equal(c.fallback, null);
   assert.equal(tw.calls[0].query.duration, 15);
 });
+
+test('Twitch принял vod_offset за начало клипа — панель запоминает это и режет клип заново, из того, что было до', async () => {
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clipmode-'));
+  const mk = () => { const tw = fake(); tw.clipModePath = path.join(dir, 'twitch-clip-mode.json'); return tw; };
+  const tw = mk();
+  const c = await tw.action('createClip', { duration: 30, endAt: START + 600_000, vodOffset: 600 });
+  assert.equal(c.sentOffset, 600);
+  // Get Clips: клип начался на 600 — то есть ПОСЛЕ просьбы
+  const again = await tw.action('checkVodClip', { clip: { vodOffset: 600, duration: 30 }, end: c.vodOffset, sentOffset: c.sentOffset, vodId: c.vodId, mode: c.mode, duration: 30 });
+  assert.ok(again?.id, 'клип нарезан заново');
+  assert.equal(tw.calls.filter((x) => x.path === '/videos/clips').at(-1).query.vod_offset, 570, 'теперь шлём начало: 600 − 30');
+  assert.equal(tw.vodOffsetMode, 'start');
+  // запомнилось: следующий запуск сразу шлёт начало
+  const tw2 = mk();
+  tw2.vodOffsetMode = JSON.parse(fs.readFileSync(tw2.clipModePath, 'utf8')).mode;
+  const c2 = await tw2.action('createClip', { duration: 20, endAt: START + 900_000, vodOffset: 900 });
+  assert.equal(c2.sentOffset, 880);
+  assert.equal(await tw2.action('checkVodClip', { clip: { vodOffset: 880, duration: 20 }, end: 900, sentOffset: 880, vodId: 'v1', mode: c2.mode, duration: 20 }), null);
+});
+
+test('Twitch понял vod_offset как конец — ничего не перерезаем', async () => {
+  const tw = fake();
+  tw.clipModePath = null;
+  const c = await tw.action('createClip', { duration: 30, endAt: START + 600_000, vodOffset: 600 });
+  assert.equal(await tw.action('checkVodClip', { clip: { vodOffset: 570, duration: 30 }, end: 600, sentOffset: c.sentOffset, vodId: 'v1', mode: c.mode, duration: 30 }), null);
+  assert.equal(tw.vodOffsetMode, 'end');
+  assert.equal(await tw.action('checkVodClip', { clip: { vodOffset: null }, end: 600, sentOffset: 600, vodId: 'v1', duration: 30 }), null, 'Twitch не сказал, где начало — не трогаем');
+});
