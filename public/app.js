@@ -2692,19 +2692,36 @@ async function voiceStart() {
   const rec = new Recognition();
   rec.lang = 'ru-RU';
   rec.continuous = true;
-  rec.interimResults = false;
+  // Промежуточный текст: окончательный Chrome отдаёт, только когда фраза закончилась, — при сплошной речи
+  // через 10–30 с после слова. Ловим «клип» сразу, ждём до 2,5 с остаток фразы («клип 15 секунд»)
+  // и сообщаем серверу, сколько прошло с момента слова, — клип заканчивается на самом слове.
+  rec.interimResults = true;
+  const heardAt = new Map(); // номер фразы → когда впервые услышали «клип»
+  const sent = new Set();
+  const latest = new Map(); // номер фразы → самый свежий текст
+  const own = () => S.hl?.words?.clip || [];
+  const isClip = (t) => CLIP_HINT.test(t) || own().some((w) => t.toLowerCase().includes(w));
+  const send = (i, text) => {
+    if (sent.has(i)) return;
+    sent.add(i);
+    rpc({ type: 'clipRequest', params: { phrase: text, source: 'voice', agoMs: Date.now() - heardAt.get(i) } }).catch(toastErr);
+  };
   let failed = '';
   rec.onresult = (e) => {
     voiceFails = 0;
     for (let i = e.resultIndex; i < e.results.length; i++) {
-      if (!e.results[i].isFinal) continue;
-      const text = e.results[i][0].transcript.trim();
+      const res = e.results[i];
+      const text = res[0].transcript.trim();
       if (!text) continue;
-      voice.heard = text;
-      voiceStatus(`Слушаю… «${text.slice(-60)}»`, 'on');
-      const own = S.hl?.words?.clip || [];
-      if (CLIP_HINT.test(text) || own.some((w) => text.toLowerCase().includes(w))) {
-        rpc({ type: 'clipRequest', params: { phrase: text, source: 'voice' } }).catch(toastErr);
+      latest.set(i, text);
+      if (isClip(text) && !heardAt.has(i)) {
+        heardAt.set(i, Date.now());
+        setTimeout(() => send(i, latest.get(i) || text), 2500);
+      }
+      if (res.isFinal) {
+        voice.heard = text;
+        voiceStatus(`Слушаю… «${text.slice(-60)}»`, 'on');
+        if (heardAt.has(i)) send(i, text);
       }
     }
   };

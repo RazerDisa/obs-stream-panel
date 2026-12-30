@@ -291,3 +291,32 @@ test('длина клипа из фразы стримера', async () => {
   assert.deepEqual(made, [15, 30]);
   assert.equal(a.askedDuration, 15);
 });
+
+test('голос: клип заканчивается на самом слове «клип», а не когда распознавание отдало текст', async () => {
+  const { ClipRequests } = await import('../lib/clip-requests.js');
+  const made = [];
+  const t = 1_000_000_000_000;
+  const obs = { connected: true, call: async (req) => (req === 'GetStreamStatus' ? { outputActive: true, outputDuration: 600_000 } : { outputActive: true, outputDuration: 300_000 }) };
+  const twitch = {
+    stream: { live: true },
+    publicState: () => ({ loggedIn: true }),
+    action: async (name, p) => {
+      if (name === 'marker') return { position_seconds: 600 };
+      if (name === 'createClip') { made.push(p); return { id: 'c', duration: p.duration }; }
+      return null;
+    },
+  };
+  const cr = new ClipRequests({ obs, twitch, settings: { clip: true, clipDuration: 30 }, now: () => t, pollMs: 1 });
+  const r = await cr.add({ phrase: 'вот это в клип', agoMs: 4000 });
+  assert.equal(r.at, t - 4000);
+  assert.equal(r.streamTime, 596_000);
+  assert.equal(r.recordTime, 296_000);
+  assert.equal(r.vodTime, 596, 'маркер ставится сейчас — сдвигаем его назад на задержку распознавания');
+  assert.equal(made[0].vodOffset, 596);
+  assert.equal(made[0].endAt, t - 4000);
+  // мусор и слишком большая задержка не ломают время
+  const cr2 = new ClipRequests({ obs, twitch, settings: { clip: false }, now: () => t });
+  assert.equal((await cr2.add({ phrase: 'клип', agoMs: 'x' })).at, t);
+  const cr3 = new ClipRequests({ obs, twitch, settings: { clip: false }, now: () => t });
+  assert.equal((await cr3.add({ phrase: 'клип', agoMs: 10 * 60_000 })).at, t - 60_000);
+});
