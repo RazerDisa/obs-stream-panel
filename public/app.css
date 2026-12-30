@@ -746,3 +746,4 @@ body.lite .tabbar button[hidden] { display: none !important; }
 .start-steps li.done .mark { border-color: var(--ok); }
 .moment-hint { font-size: 13px; color: #ffd28a; background: #2a2112; border: 1px solid #4a3a1c; border-radius: 10px; padding: 7px 10px; margin: 8px 0; }
 .linklike { background: none; border: 0; padding: 0; color: var(--accent-2); text-decoration: underline; cursor: pointer; font: inherit; }
+.creq-st.warn { color: #ffd28a; }

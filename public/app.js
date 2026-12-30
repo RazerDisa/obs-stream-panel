@@ -2650,16 +2650,52 @@ function voiceUnavailable() {
     : 'Этот браузер не умеет распознавать речь — откройте панель в Chrome или Edge', 'err');
 }
 
-function voiceStart() {
+// Chrome сам обрывает распознавание: раз в минуту, после тишины, при сбое связи с сервисом Google,
+// в свёрнутой вкладке, когда микрофон занят другой вкладкой. Переключатель от этого НЕ выключается:
+// панель переподключается сама (с паузой, растущей до 30 с). Выключается только при запрете микрофона.
+const VOICE_BACKOFF = [400, 2000, 5000, 10000, 30000];
+let voiceRetry = null;
+let voiceFails = 0;
+let voiceLockRelease = null;
+
+function voiceLater(reason) {
+  clearTimeout(voiceRetry);
+  const wait = VOICE_BACKOFF[Math.min(voiceFails, VOICE_BACKOFF.length - 1)];
+  voiceFails++;
+  if (reason) voiceStatus(`${reason} — переподключаюсь через ${Math.round(wait / 1000) || 1} с`, 'warn');
+  voiceRetry = setTimeout(() => { voiceRetry = null; voiceStart(); }, wait);
+}
+
+async function micDenied() {
+  try { return (await navigator.permissions.query({ name: 'microphone' })).state === 'denied'; } catch { return false; }
+}
+
+// Слушать должна одна вкладка панели: две вкладки отбирают микрофон друг у друга и обе обрываются
+async function voiceLock() {
+  if (voiceLockRelease || !navigator.locks) return true;
+  return new Promise((ok) => {
+    navigator.locks.request('stream-panel-voice', { ifAvailable: true }, (lock) => {
+      if (!lock) { ok(false); return undefined; }
+      ok(true);
+      return new Promise((release) => { voiceLockRelease = release; });
+    }).catch(() => ok(true));
+  });
+}
+
+async function voiceStart() {
   // в приложении Electron у распознавания речи нет доступа к сервису Google — только Chrome или Edge
   if (!Recognition || APP) { voiceUnavailable(); $('#creq-listen').checked = false; return; }
   voice.on = true;
-  if (voice.rec) return;
+  if (voice.rec || voiceRetry) return;
+  if (!(await voiceLock())) { voiceStatus('Голос уже слушает другая вкладка панели — здесь включится, когда ту закроют', 'warn'); voiceLater(); return; }
+  if (!voice.on || voice.rec) return;
   const rec = new Recognition();
   rec.lang = 'ru-RU';
   rec.continuous = true;
   rec.interimResults = false;
+  let failed = '';
   rec.onresult = (e) => {
+    voiceFails = 0;
     for (let i = e.resultIndex; i < e.results.length; i++) {
       if (!e.results[i].isFinal) continue;
       const text = e.results[i][0].transcript.trim();
@@ -2672,35 +2708,50 @@ function voiceStart() {
       }
     }
   };
-  rec.onerror = (e) => {
+  rec.onerror = async (e) => {
+    if (e.error === 'no-speech' || e.error === 'aborted') { failed = e.error === 'aborted' ? 'Распознавание прервано' : ''; return; }
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-      voiceStop();
-      $('#creq-listen').checked = false;
-      localStorage.setItem('clipVoice', '0');
-      if (APP) voiceUnavailable(); else voiceStatus('Нет доступа к микрофону — разрешите его браузеру', 'err');
-    } else if (e.error === 'network') {
-      voiceStop();
-      $('#creq-listen').checked = false;
-      voiceUnavailable();
-    } else if (e.error === 'audio-capture') voiceStatus('Микрофон не найден', 'err');
+      if (await micDenied()) {
+        voiceStop();
+        $('#creq-listen').checked = false;
+        localStorage.setItem('clipVoice', '0');
+        voiceStatus('Нет доступа к микрофону — разрешите его браузеру (значок 🔒 слева от адреса)', 'err');
+        return;
+      }
+      failed = document.hidden ? 'Вкладка свёрнута, Chrome не дал микрофон' : 'Chrome не дал микрофон';
+    } else if (e.error === 'network') failed = 'Нет связи с сервисом распознавания Google';
+    else if (e.error === 'audio-capture') failed = 'Микрофон не найден или занят';
+    else failed = `Ошибка распознавания (${e.error})`;
   };
   rec.onend = () => {
     voice.rec = null;
-    if (voice.on) setTimeout(voiceStart, 400); // браузер сам останавливает распознавание — запускаем снова
+    if (!voice.on) return;
+    if (failed) voiceLater(failed);
+    else { voiceFails = 0; voiceRetry = setTimeout(() => { voiceRetry = null; voiceStart(); }, 400); }
   };
   try {
     rec.start();
     voice.rec = rec;
     voiceStatus(voice.heard ? `Слушаю… «${voice.heard.slice(-60)}»` : 'Слушаю… скажите «клип»', 'on');
-  } catch { /* уже запущено */ }
+  } catch { voiceLater('Не удалось запустить распознавание'); }
 }
 
 function voiceStop() {
   voice.on = false;
+  clearTimeout(voiceRetry);
+  voiceRetry = null;
+  voiceFails = 0;
   voice.rec?.stop();
   voice.rec = null;
+  voiceLockRelease?.();
+  voiceLockRelease = null;
   voiceStatus('');
 }
+
+// вкладку снова открыли — подхватываем сразу, не дожидаясь паузы
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && voice.on && !voice.rec) { clearTimeout(voiceRetry); voiceRetry = null; voiceFails = 0; voiceStart(); }
+});
 
 $('#creq-listen').addEventListener('change', (e) => {
   localStorage.setItem('clipVoice', e.target.checked ? '1' : '0');
