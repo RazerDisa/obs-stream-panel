@@ -747,3 +747,9 @@ body.lite .tabbar button[hidden] { display: none !important; }
 .moment-hint { font-size: 13px; color: #ffd28a; background: #2a2112; border: 1px solid #4a3a1c; border-radius: 10px; padding: 7px 10px; margin: 8px 0; }
 .linklike { background: none; border: 0; padding: 0; color: var(--accent-2); text-decoration: underline; cursor: pointer; font: inherit; }
 .creq-st.warn { color: #ffd28a; }
+.creq-cmd { margin-top: 6px; }
+.creq-cmd code { font-size: 12px; padding: 0 4px; border-radius: 4px; background: var(--panel-2, rgba(255,255,255,.08)); }
+.creq-cmd-more { display: contents; }
+.creq-cmd-more[hidden] { display: none; }
+.creq-cmd select { font: inherit; }
+.creq-cmd-more label { margin-left: 6px; }

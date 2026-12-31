@@ -346,3 +346,55 @@ test('клип вышел «после просьбы» — просьба по�
   assert.equal(r.clip.status, 'ready');
   assert.ok(r.warnings.some((w) => /нарезан заново/.test(w)));
 });
+
+test('команда чата !!клип: разбор, права, длина и задержка зрителей', async () => {
+  const { parseChatCommand: p, canUseChatCommand: can, ClipRequests, sanitizeSettings } = await import('../lib/clip-requests.js');
+  assert.deepEqual(p('!!клип'), { seconds: null, note: '' });
+  assert.deepEqual(p('!!Клип 20'), { seconds: 20, note: '' });
+  assert.deepEqual(p('!!клип 20с вот это да'), { seconds: 20, note: 'вот это да' });
+  assert.deepEqual(p('!!clip 90'), { seconds: 60, note: '' });
+  assert.deepEqual(p('!! клип смешной момент'), { seconds: null, note: 'смешной момент' });
+  assert.equal(p('!клип'), null);
+  assert.equal(p('!!клипы где'), null);
+  assert.equal(p('сделай !!клип'), null);
+  const me = '1';
+  assert.equal(can({ userId: '1', badges: [] }, 'streamer', me), true, 'стример — всегда');
+  assert.equal(can({ userId: '2', badges: ['moderator'] }, 'streamer', me), false);
+  assert.equal(can({ userId: '2', badges: ['moderator'] }, 'mods', me), true);
+  assert.equal(can({ userId: '2', badges: ['vip'] }, 'mods', me), false);
+  assert.equal(can({ userId: '2', badges: ['vip'] }, 'vip', me), true);
+  assert.equal(can({ userId: '2', badges: [] }, 'vip', me), false);
+  assert.equal(can({ userId: '2', badges: [] }, 'all', me), true);
+  assert.equal(sanitizeSettings({}).chatCommand, true);
+  assert.equal(sanitizeSettings({}).chatWho, 'mods');
+  assert.equal(sanitizeSettings({ chatWho: 'хакер', chatDelay: 999 }).chatWho, 'mods');
+  assert.equal(sanitizeSettings({ chatDelay: 999 }).chatDelay, 30);
+
+  // клип Twitch по команде — даже если «🎬 Клип Twitch» выключен; ответ в чат, когда готов
+  const made = []; const replies = [];
+  const t = 1_000_000_000_000;
+  const obs = { connected: true, call: async (req) => (req === 'GetStreamStatus' ? { outputActive: true, outputDuration: 600_000 } : { outputActive: false }) };
+  const twitch = {
+    stream: { live: true },
+    publicState: () => ({ loggedIn: true }),
+    action: async (name, q) => {
+      if (name === 'marker') return { position_seconds: 600 };
+      if (name === 'createClip') { made.push(q); return { id: 'c1', duration: q.duration, source: 'vod' }; }
+      if (name === 'getClip') return { id: 'c1', url: 'https://clips.twitch.tv/c1' };
+      return null;
+    },
+  };
+  const cr = new ClipRequests({ obs, twitch, settings: { clip: false, clipDuration: 30 }, now: () => t, pollMs: 1,
+    onClip: (r, status) => replies.push([r.replyTo, status, r.clip?.url]) });
+  const r = await cr.add({ phrase: '!!клип 20', source: 'chat', user: 'Модер', agoMs: 5000, duration: 20, forceClip: true, replyTo: 'Модер' });
+  await new Promise((res) => setTimeout(res, 30));
+  assert.equal(made.length, 1);
+  assert.equal(made[0].duration, 20);
+  assert.equal(made[0].vodOffset, 595, 'сдвиг на задержку зрителей');
+  assert.equal(r.user, 'Модер');
+  assert.deepEqual(replies, [['Модер', 'ready', 'https://clips.twitch.tv/c1']]);
+  // без forceClip и с выключенным клипом — клипа нет (как раньше)
+  const cr2 = new ClipRequests({ obs, twitch, settings: { clip: false }, now: () => t });
+  await cr2.add({ phrase: 'клип' });
+  assert.equal(made.length, 1);
+});

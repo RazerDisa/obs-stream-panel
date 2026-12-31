@@ -2547,7 +2547,7 @@ function renderClipRequests() {
       r.vodTime != null && `в записи эфира ${fmtSec(r.vodTime)}`,
       r.recordTime != null && `запись ${fmtTime(r.recordTime)}`,
       clock(r.at),
-      r.source === 'chat' ? '💬 из чата' : '🎙 голосом',
+      r.source === 'chat' ? (r.user ? `💬 ${r.user} в чате` : '💬 из чата') : '🎙 голосом',
       r.askedDuration && `⏱ ${r.askedDuration} с${r.askedRaw !== r.askedDuration ? ` (просили ${r.askedRaw} с, Twitch: 5–60 с)` : ''}`,
     ].filter(Boolean).join(' · ');
     const c = r.clip;
@@ -2609,6 +2609,11 @@ function setCreqSettings(s) {
   $('#creq-fb-wrap').hidden = !s.clip;
   $('#creq-fallback').checked = !!s.liveFallback;
   if (document.activeElement !== $('#creq-cliplen')) $('#creq-cliplen').value = s.clipDuration;
+  $('#creq-cmd').checked = !!s.chatCommand;
+  $('#creq-cmd-more').hidden = !s.chatCommand;
+  $('#creq-cmd-who').value = s.chatWho || 'mods';
+  if (document.activeElement !== $('#creq-cmd-delay')) $('#creq-cmd-delay').value = s.chatDelay ?? 5;
+  $('#creq-cmd-reply').checked = s.chatReply !== false;
 }
 const saveCreq = (patch) => rpc({ type: 'clipRequestsSettings', settings: patch }).catch(toastErr);
 $('#creq-replay').addEventListener('change', (e) => {
@@ -2624,6 +2629,16 @@ $('#creq-clip').addEventListener('change', (e) => {
 });
 $('#creq-cliplen').addEventListener('change', (e) => saveCreq({ clipDuration: Number(e.target.value) }));
 $('#creq-fallback').addEventListener('change', (e) => saveCreq({ liveFallback: e.target.checked }));
+$('#creq-cmd').addEventListener('change', (e) => saveCreq({ chatCommand: e.target.checked }));
+$('#creq-cmd-who').addEventListener('change', (e) => {
+  if (e.target.value === 'all' && !confirm('Команду !!клип смогут писать все зрители — клипы Twitch видны всем на канале, а удалить их можно только вручную. Включить для всех?')) {
+    e.target.value = S.creq?.chatWho || 'mods';
+    return;
+  }
+  saveCreq({ chatWho: e.target.value });
+});
+$('#creq-cmd-delay').addEventListener('change', (e) => saveCreq({ chatDelay: Number(e.target.value) }));
+$('#creq-cmd-reply').addEventListener('change', (e) => saveCreq({ chatReply: e.target.checked }));
 
 $('#creq-add').addEventListener('click', act(async () => {
   const r = await rpc({ type: 'clipRequest', params: { phrase: '', source: 'voice', force: true } });

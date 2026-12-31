@@ -242,11 +242,11 @@ test('клипы на потом: голос, чат стримера, «гот�
 test('клипы на потом: свои переключатели повтора и клипа сохраняются отдельно от анализатора', async () => {
   const ws = await login();
   const st = await ws.next((m) => m.type === 'state');
-  assert.deepEqual(st.clipRequestsSettings, { replay: false, clip: false, clipDuration: 30, liveFallback: false });
+  assert.deepEqual(st.clipRequestsSettings, { replay: false, clip: false, clipDuration: 30, liveFallback: false, chatCommand: true, chatWho: 'mods', chatDelay: 5, chatReply: true });
   const s = await ws.rpc({ type: 'clipRequestsSettings', settings: { clip: true, clipDuration: 20 } });
   assert.equal(s.clip, true);
   const cfg = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
-  assert.deepEqual(cfg.clipRequests, { replay: false, clip: true, clipDuration: 20, liveFallback: false });
+  assert.deepEqual(cfg.clipRequests, { replay: false, clip: true, clipDuration: 20, liveFallback: false, chatCommand: true, chatWho: 'mods', chatDelay: 5, chatReply: true });
   assert.equal(cfg.highlights.clip, false, 'настройки анализатора не тронуты');
   await ws.rpc({ type: 'clipRequestsSettings', settings: { clip: false } });
   ws.close();
